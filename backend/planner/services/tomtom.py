@@ -1,16 +1,22 @@
-"""TomTom Routing API client: truck routes, with alternatives.
+"""TomTom clients: truck routing with alternatives, and place search for the trip form.
 
-API docs: https://developer.tomtom.com/routing-api/documentation/routing/calculate-route
+Routing:   https://docs.tomtom.com/routing-api/documentation/routing/calculate-route
+Geocoding: https://docs.tomtom.com/search-api/documentation/geocoding-service/geocode
 """
 
 from __future__ import annotations
 
+import hashlib
 import logging
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterable, Sequence
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any
+from urllib.parse import quote
 
 import requests
+from django.core.cache import caches
+from django.core.cache.backends.base import BaseCache
 
 from planner.domain.geo import LatLon, Polyline
 from planner.domain.route import RouteOption, TimeProfile
@@ -19,6 +25,12 @@ from planner.services.http import ThreadLocalSessions
 logger = logging.getLogger(__name__)
 
 ROUTE_URL = "https://api.tomtom.com/routing/1/calculateRoute/{locations}/json"
+# The Geocoding API (20,000 free requests a month) rather than Fuzzy Search (2,500):
+# the form only needs cities and addresses, and it asks as the user types.
+GEOCODE_URL = "https://api.tomtom.com/search/2/geocode/{query}.json"
+SEARCH_COUNTRIES = "US,CA"
+GEOCODE_CACHE_TTL_S = 24 * 3600
+
 KG_PER_LB = 0.45359237
 # The driver enters the load; routing needs the whole vehicle. 35,000 lb is a
 # typical empty tractor with a 53 ft trailer.
@@ -28,13 +40,32 @@ TRUCK_MAX_SPEED_KMH = 105  # about 65 mph, a common fleet speed limiter
 NOW_TOLERANCE = timedelta(minutes=1)
 MAIN_ROAD_MIN_SHARE = 0.05  # roads under 5% of the trip are left out of the "via" label
 
+_PLACE_KINDS = {
+    "Geography": "city",
+    "Point Address": "address",
+    "Address Range": "address",
+    "Street": "street",
+    "Cross Street": "street",
+}
+
 
 class RoutingError(Exception):
-    """TomTom could not produce routes; the message is safe to show to users."""
+    """TomTom could not answer; the message is safe to show to users."""
 
     def __init__(self, message: str, status: int | None = None) -> None:
         super().__init__(message)
         self.status = status
+
+
+class NoRouteFound(RoutingError):
+    """TomTom answered, but no truck route joins the two places."""
+
+
+@dataclass(frozen=True)
+class Place:
+    label: str
+    position: LatLon
+    kind: str  # city, address or street
 
 
 class TomTomRouter:
@@ -92,7 +123,7 @@ class TomTomRouter:
             raise _error(response)
         routes = [parse_route(item) for item in response.json().get("routes", [])]
         if not routes:
-            raise RoutingError("No truck route found between these places")
+            raise NoRouteFound("No truck route found between these places")
         return routes
 
     def _depart_at(self, departure: datetime) -> str:
@@ -101,6 +132,56 @@ class TomTomRouter:
         if departure - self._clock() <= NOW_TOLERANCE:
             return "now"
         return departure.astimezone(UTC).replace(microsecond=0).isoformat()
+
+
+class TomTomGeocoder:
+    """Place suggestions for the origin and destination boxes (US and Canada)."""
+
+    def __init__(
+        self,
+        api_key: str,
+        *,
+        sessions: ThreadLocalSessions | None = None,
+        cache: BaseCache | None = None,
+        timeout_s: float = 10.0,
+    ) -> None:
+        if not api_key:
+            raise RoutingError("TomTom API key is missing (set TOMTOM_API_KEY)")
+        self._api_key = api_key
+        self._sessions = sessions or ThreadLocalSessions()
+        self._cache = cache if cache is not None else caches["default"]
+        self._timeout_s = timeout_s
+
+    def search(self, text: str, limit: int = 6) -> list[Place]:
+        """Places matching what the user has typed so far, best match first."""
+        query = " ".join(text.split())
+        if len(query) < 2:
+            return []
+        digest = hashlib.sha1(f"{limit}:{query.lower()}".encode()).hexdigest()
+        cache_key = f"geocode:{digest}"
+        cached = self._cache.get(cache_key)
+        if cached is not None:
+            return cached
+        params = {
+            "key": self._api_key,
+            "typeahead": "true",
+            "limit": limit,
+            "countrySet": SEARCH_COUNTRIES,
+            "language": "en-US",
+        }
+        try:
+            response = self._sessions.get().get(
+                GEOCODE_URL.format(query=quote(query, safe="")),
+                params=params,
+                timeout=self._timeout_s,
+            )
+        except requests.RequestException as exc:
+            raise RoutingError(f"TomTom could not be reached ({exc.__class__.__name__})") from exc
+        if response.status_code != 200:
+            raise _error(response)
+        places = _unique(parse_place(item) for item in response.json().get("results", []))
+        self._cache.set(cache_key, places, GEOCODE_CACHE_TTL_S)
+        return places
 
 
 def parse_route(item: dict[str, Any]) -> RouteOption:
@@ -149,6 +230,26 @@ def main_roads(
     )
 
 
+def parse_place(item: dict[str, Any]) -> Place:
+    address = item.get("address", {})
+    position = item["position"]
+    return Place(
+        label=address.get("freeformAddress") or address.get("municipality") or "",
+        position=LatLon(position["lat"], position["lon"]),
+        kind=_PLACE_KINDS.get(item.get("type", ""), "address"),
+    )
+
+
+def _unique(places: Iterable[Place]) -> list[Place]:
+    seen: set[str] = set()
+    unique = []
+    for place in places:
+        if place.label and place.label not in seen:
+            seen.add(place.label)
+            unique.append(place)
+    return unique
+
+
 def _error(response: requests.Response) -> RoutingError:
     status = response.status_code
     if status in (401, 403):
@@ -164,6 +265,6 @@ def _error(response: requests.Response) -> RoutingError:
     code = str(detail.get("code") or "")
     message = str(detail.get("message") or detail.get("description") or "")
     if "NO_ROUTE_FOUND" in code + message or "MAP_MATCHING_FAILURE" in code:
-        return RoutingError("No truck route found between these places", status)
+        return NoRouteFound("No truck route found between these places", status)
     logger.warning("TomTom error %s: %s %s", status, code, message)
     return RoutingError(f"TomTom error {status}: {message or code or 'no details'}", status)

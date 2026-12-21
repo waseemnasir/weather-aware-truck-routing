@@ -1,14 +1,17 @@
 import re
+import uuid
 from datetime import UTC, datetime, timedelta
 from urllib.parse import parse_qs, urlparse
 
 import pytest
 import responses
+from django.core.cache.backends.locmem import LocMemCache
 
 from planner.domain.geo import LatLon
-from planner.services.tomtom import RoutingError, TomTomRouter
+from planner.services.tomtom import NoRouteFound, RoutingError, TomTomGeocoder, TomTomRouter
 
 ROUTE_URL = re.compile(r"https://api\.tomtom\.com/routing/1/calculateRoute/.+/json")
+GEOCODE_URL = re.compile(r"https://api\.tomtom\.com/search/2/geocode/.+\.json")
 NOW = datetime(2026, 12, 22, 12, 0, tzinfo=UTC)
 DALLAS = LatLon(32.7767, -96.7970)
 CHICAGO = LatLon(41.8781, -87.6298)
@@ -134,12 +137,70 @@ def test_errors_become_readable_routing_errors(mocked, router, status, body, mes
         router.truck_routes(DALLAS, CHICAGO, departure=NOW, load_lb=0)
 
 
+def test_no_route_has_its_own_error(mocked, router):
+    mocked.add(
+        responses.GET,
+        ROUTE_URL,
+        status=400,
+        json={"detailedError": {"code": "NO_ROUTE_FOUND", "message": "No route"}},
+    )
+    with pytest.raises(NoRouteFound):
+        router.truck_routes(DALLAS, CHICAGO, departure=NOW, load_lb=0)
+
+
 def test_an_empty_answer_means_no_route(mocked, router):
     mocked.add(responses.GET, ROUTE_URL, json={"routes": []})
-    with pytest.raises(RoutingError, match="No truck route found"):
+    with pytest.raises(NoRouteFound, match="No truck route found"):
         router.truck_routes(DALLAS, CHICAGO, departure=NOW, load_lb=0)
 
 
 def test_a_key_is_required():
     with pytest.raises(RoutingError, match="TOMTOM_API_KEY"):
         TomTomRouter("")
+    with pytest.raises(RoutingError, match="TOMTOM_API_KEY"):
+        TomTomGeocoder("")
+
+
+def tt_place(label: str, lat: float, lon: float, kind: str = "Geography") -> dict:
+    return {
+        "type": kind,
+        "address": {"freeformAddress": label},
+        "position": {"lat": lat, "lon": lon},
+    }
+
+
+@pytest.fixture
+def geocoder():
+    return TomTomGeocoder("test-key", cache=LocMemCache(f"test-{uuid.uuid4()}", {}))
+
+
+def test_geocoder_suggests_places_as_the_user_types(mocked, geocoder):
+    results = [
+        tt_place("Dallas, TX", 32.7767, -96.797),
+        tt_place("Dallas, TX", 32.78, -96.8),  # the same label twice is shown once
+        tt_place("Dallas Parkway, Plano, TX 75093", 33.0, -96.8, kind="Street"),
+    ]
+    mocked.add(responses.GET, GEOCODE_URL, json={"results": results})
+
+    places = geocoder.search("  Dallas,   TX ")
+
+    assert [(place.label, place.kind) for place in places] == [
+        ("Dallas, TX", "city"),
+        ("Dallas Parkway, Plano, TX 75093", "street"),
+    ]
+    path, q = request_of(mocked.calls[0])
+    assert path == "/search/2/geocode/Dallas%2C%20TX.json"
+    assert q["typeahead"] == ["true"]
+    assert q["countrySet"] == ["US,CA"]
+
+
+def test_geocoder_answers_repeat_searches_from_the_cache(mocked, geocoder):
+    mocked.add(responses.GET, GEOCODE_URL, json={"results": [tt_place("Dallas, TX", 32.8, -96.8)]})
+    geocoder.search("dallas")
+    geocoder.search("Dallas")
+    assert len(mocked.calls) == 1
+
+
+def test_geocoder_waits_for_two_letters(mocked, geocoder):
+    assert geocoder.search("d") == []
+    assert len(mocked.calls) == 0
