@@ -18,3 +18,14 @@ python manage.py check_providers  # one live call to TomTom and Open-Meteo
 pytest
 python manage.py runserver
 ```
+
+## Frontend (React + TypeScript + Vite + MapLibre)
+
+```bash
+cd frontend
+npm install
+npm run dev    # http://localhost:5173; /api is proxied to the Django server on :8000
+npm test       # unit tests (Vitest)
+npm run lint
+npm run build  # production build; set VITE_API_URL to the API's address first
+```

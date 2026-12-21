@@ -1,0 +1,50 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans:
+    ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial,
+    sans-serif;
+}
+
+/* Map popups and route labels are plain DOM inside MapLibre, so they are styled here. */
+
+.maplibregl-popup-content {
+  @apply rounded-lg px-3 py-2 text-xs leading-relaxed text-slate-700 shadow-lg;
+}
+
+.popup-title {
+  @apply mb-0.5 font-semibold text-slate-900;
+}
+
+.popup-level {
+  @apply mt-1 flex items-center gap-1.5 font-semibold text-slate-900;
+}
+
+.popup-level > span {
+  @apply inline-block size-2 rounded-full;
+}
+
+.popup-reasons {
+  @apply mt-0.5 text-slate-600;
+}
+
+.route-label {
+  @apply flex cursor-pointer items-center gap-1.5 rounded-full border border-slate-300 bg-white/95 py-0.5 pr-2.5 pl-0.5 text-xs font-medium whitespace-nowrap text-slate-700 shadow-md transition-colors;
+}
+
+.route-label:hover {
+  @apply border-slate-500;
+}
+
+.route-label[data-selected="true"] {
+  @apply border-slate-900 bg-slate-900 text-white;
+}
+
+.route-label-id {
+  @apply grid size-5 place-items-center rounded-full text-[11px] font-bold text-white;
+  background-color: var(--risk);
+}
+
+.route-label-star {
+  @apply text-amber-400;
+}

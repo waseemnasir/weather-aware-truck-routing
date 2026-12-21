@@ -1,0 +1,27 @@
+import { DateTime } from "luxon";
+
+/** The format of an <input type="datetime-local"> value. */
+const INPUT_FORMAT = "yyyy-LL-dd'T'HH:mm";
+
+export const BROWSER_ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone;
+
+/**
+ * Wall-clock time from a datetime-local input, read in `zone` (the origin's time
+ * zone), as an ISO instant with its offset: "2026-12-22T08:00" in Denver becomes
+ * "2026-12-22T08:00:00-07:00".
+ */
+export function localToInstant(local: string, zone: string): string | null {
+  const moment = DateTime.fromISO(local, { zone });
+  return moment.isValid ? moment.toISO({ suppressMilliseconds: true }) : null;
+}
+
+/** The next quarter hour in `zone`, ready for a datetime-local input. */
+export function nextQuarterHour(zone: string, now: DateTime = DateTime.now()): string {
+  const local = now.setZone(zone).startOf("minute");
+  return local.plus({ minutes: 15 - (local.minute % 15) }).toFormat(INPUT_FORMAT);
+}
+
+/** "MST", "CDT"…: the zone's abbreviation at a given moment. */
+export function zoneAbbreviation(zone: string, at: DateTime = DateTime.now()): string {
+  return at.setZone(zone).toFormat("ZZZZ");
+}

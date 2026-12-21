@@ -1,0 +1,55 @@
+const API_URL = (import.meta.env.VITE_API_URL ?? "").replace(/\/+$/, "");
+
+/** An API failure with a message that is safe to show to the user. */
+export class ApiError extends Error {
+  readonly status: number;
+
+  constructor(message: string, status: number) {
+    super(message);
+    this.name = "ApiError";
+    this.status = status;
+  }
+}
+
+export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
+  let response: Response;
+  try {
+    response = await fetch(`${API_URL}${path}`, {
+      ...init,
+      headers: { "Content-Type": "application/json", ...init.headers },
+    });
+  } catch (error) {
+    if (error instanceof DOMException && error.name === "AbortError") throw error;
+    throw new ApiError("Can't reach the server. Check your connection and try again.", 0);
+  }
+  const body: unknown = await response.json().catch(() => null);
+  if (!response.ok) throw new ApiError(errorMessage(body, response.status), response.status);
+  return body as T;
+}
+
+/** Wakes a server that sleeps when idle, so it is ready by the time the form is filled in. */
+export function wakeServer(): void {
+  api("/api/health").catch(() => undefined);
+}
+
+function errorMessage(body: unknown, status: number): string {
+  if (body && typeof body === "object") {
+    const record = body as Record<string, unknown>;
+    if (typeof record.detail === "string") return record.detail;
+    // DRF field errors: {"departure": ["Departure is in the past."], ...}
+    for (const [field, messages] of Object.entries(record)) {
+      const first = Array.isArray(messages) ? messages[0] : undefined;
+      if (typeof first === "string") {
+        return field === "non_field_errors" ? first : `${fieldLabel(field)}: ${first}`;
+      }
+    }
+  }
+  return status >= 500
+    ? "The server had a problem. Please try again in a moment."
+    : `Request failed (${status}).`;
+}
+
+function fieldLabel(field: string): string {
+  const label = field.replace(/_/g, " ");
+  return label.charAt(0).toUpperCase() + label.slice(1);
+}

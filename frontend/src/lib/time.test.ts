@@ -1,0 +1,35 @@
+import { DateTime } from "luxon";
+import { describe, expect, it } from "vitest";
+import { localToInstant, nextQuarterHour, zoneAbbreviation } from "./time";
+
+describe("localToInstant", () => {
+  it("reads the wall-clock time in the origin's zone", () => {
+    expect(localToInstant("2026-12-22T08:00", "America/Denver")).toBe("2026-12-22T08:00:00-07:00");
+    expect(localToInstant("2026-07-01T08:00", "America/Denver")).toBe("2026-07-01T08:00:00-06:00");
+    expect(localToInstant("2026-12-22T08:00", "America/New_York")).toBe("2026-12-22T08:00:00-05:00");
+  });
+
+  it("returns null for an empty or broken input", () => {
+    expect(localToInstant("", "America/Denver")).toBeNull();
+    expect(localToInstant("not a date", "America/Denver")).toBeNull();
+  });
+});
+
+describe("nextQuarterHour", () => {
+  it("rounds up to the next quarter hour in the zone", () => {
+    const now = DateTime.fromISO("2026-12-22T15:07:30Z");
+    expect(nextQuarterHour("America/Denver", now)).toBe("2026-12-22T08:15");
+  });
+
+  it("always lands in the future", () => {
+    const now = DateTime.fromISO("2026-12-22T15:00:00Z");
+    expect(nextQuarterHour("America/Denver", now)).toBe("2026-12-22T08:15");
+  });
+});
+
+describe("zoneAbbreviation", () => {
+  it("follows daylight saving time", () => {
+    expect(zoneAbbreviation("America/Chicago", DateTime.fromISO("2026-12-22T12:00:00Z"))).toBe("CST");
+    expect(zoneAbbreviation("America/Chicago", DateTime.fromISO("2026-07-01T12:00:00Z"))).toBe("CDT");
+  });
+});
