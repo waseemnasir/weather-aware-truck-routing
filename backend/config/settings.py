@@ -57,7 +57,14 @@ CACHES = {
         "LOCATION": "planner",
         "TIMEOUT": 30 * 60,
         "OPTIONS": {"MAX_ENTRIES": 50_000},
-    }
+    },
+    # Full-resolution routes are large (about 1 MB a trip), so keep only a few.
+    "routes": {
+        "BACKEND": "django.core.cache.backends.locmem.LocMemCache",
+        "LOCATION": "routes",
+        "TIMEOUT": 10 * 60,
+        "OPTIONS": {"MAX_ENTRIES": 30},
+    },
 }
 
 LANGUAGE_CODE = "en-us"
