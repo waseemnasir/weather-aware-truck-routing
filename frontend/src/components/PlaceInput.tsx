@@ -1,5 +1,5 @@
 import { Building2, LoaderCircle, MapPin, Signpost, type LucideIcon } from "lucide-react";
-import { useId, useState, type KeyboardEvent } from "react";
+import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import { usePlaceSuggestions } from "../api/queries";
 import type { Place } from "../api/types";
 
@@ -21,6 +21,7 @@ const KIND_ICON: Record<Place["kind"], LucideIcon> = {
 export function PlaceInput({ label, value, onChange, placeholder, invalid }: PlaceInputProps) {
   const id = useId();
   const listId = `${id}-options`;
+  const input = useRef<HTMLInputElement>(null);
   const [text, setText] = useState(value?.label ?? "");
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(0);
@@ -31,6 +32,11 @@ export function PlaceInput({ label, value, onChange, placeholder, invalid }: Pla
     setShownValue(value);
     setText(value?.label ?? "");
   }
+
+  // A name that is too long for the box shows its start, not the end where the cursor is.
+  useEffect(() => {
+    if (value && input.current) input.current.scrollLeft = 0;
+  }, [value]);
 
   const typing = open && text.trim() !== (value?.label ?? "");
   const suggestions = usePlaceSuggestions(text, typing);
@@ -71,6 +77,7 @@ export function PlaceInput({ label, value, onChange, placeholder, invalid }: Pla
         {invalid && ": choose a place from the suggestions"}
       </label>
       <input
+        ref={input}
         id={id}
         type="text"
         role="combobox"
@@ -92,7 +99,7 @@ export function PlaceInput({ label, value, onChange, placeholder, invalid }: Pla
         onFocus={() => setOpen(true)}
         onBlur={() => setOpen(false)}
         onKeyDown={onKeyDown}
-        className="w-full bg-transparent pt-6 pb-2 text-base font-semibold outline-none placeholder:font-normal placeholder:text-muted/80"
+        className="w-full bg-transparent pt-6 pb-2 text-base font-semibold text-ellipsis outline-none placeholder:font-normal placeholder:text-muted/80"
       />
       {typing && suggestions.isFetching && (
         // Fades in late, so that quick answers do without it.
@@ -108,7 +115,7 @@ export function PlaceInput({ label, value, onChange, placeholder, invalid }: Pla
       )}
       {unknown && (
         <p role="status" className="pb-2 text-xs text-muted">
-          No place found. Try a city, or a street with its city.
+          No place found in the US or Canada. Try a city, or a street with its city.
         </p>
       )}
       <ul

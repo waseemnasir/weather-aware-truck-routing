@@ -17,7 +17,7 @@ export function SegmentedControl<T extends string | number>({
   const name = useId();
   const chosen = options.findIndex((option) => option.value === value);
   return (
-    <fieldset className="relative grid auto-cols-fr grid-flow-col rounded-full bg-ink/6 p-0.5 text-[13px]">
+    <fieldset className="relative grid max-w-full shrink-0 auto-cols-fr grid-flow-col rounded-full bg-ink/6 p-0.5 text-[13px]">
       <legend className="sr-only">{label}</legend>
       <span
         aria-hidden
@@ -33,7 +33,7 @@ export function SegmentedControl<T extends string | number>({
             onChange={() => onChange(option.value)}
             className="peer sr-only"
           />
-          <span className="block rounded-full px-3 py-1 text-center font-medium whitespace-nowrap text-muted transition-colors peer-checked:text-ink peer-focus-visible:outline-2 peer-focus-visible:outline-sign hover:text-ink">
+          <span className="block rounded-full px-3 py-1 text-center font-medium whitespace-nowrap text-muted transition-colors peer-checked:text-ink peer-focus-visible:outline-2 peer-focus-visible:outline-sign hover:text-ink @max-[18rem]:px-2">
             {option.label}
           </span>
         </label>

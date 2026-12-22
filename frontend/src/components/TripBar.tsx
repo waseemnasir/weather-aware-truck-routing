@@ -16,11 +16,12 @@ export function TripBar({ origin, destination, details, busy, onEdit, editButton
   return (
     <div className="flex items-center gap-3 rounded-2xl bg-ink py-3 pr-3 pl-4 text-white">
       <div className="min-w-0 flex-1">
-        <div className="flex items-center gap-2.5 text-[15px] font-bold">
-          <span className="truncate">{origin}</span>
-          <span aria-hidden className="lane min-w-4 flex-1" data-moving={busy} />
+        {/* Long names take a line each, and very long ones two. */}
+        <div className="flex flex-wrap items-center gap-x-2.5 text-[15px] font-bold">
+          <span className="line-clamp-2 max-w-full text-balance">{origin}</span>
+          <span aria-hidden className="lane my-1.5 min-w-4 flex-1" data-moving={busy} />
           <span className="sr-only">to</span>
-          <span className="truncate">{destination}</span>
+          <span className="line-clamp-2 max-w-full text-balance">{destination}</span>
         </div>
         <p className="mt-0.5 text-[13px] leading-snug text-white/75">{details}</p>
       </div>

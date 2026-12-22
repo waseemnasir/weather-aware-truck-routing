@@ -2,7 +2,7 @@ import { ArrowRight, ArrowUpDown } from "lucide-react";
 import { useState, type FormEvent, type ReactNode } from "react";
 import { MAX_LOAD_LB, type TripFormState } from "../hooks/useTripForm";
 import { EXAMPLES } from "../lib/examples";
-import { formatPounds } from "../lib/format";
+import { formatPounds, townOf } from "../lib/format";
 import { zoneAbbreviation } from "../lib/time";
 import { PlaceInput } from "./PlaceInput";
 import { SamplingControl } from "./SamplingControl";
@@ -22,7 +22,7 @@ export function TripForm({ form, busy }: { form: TripFormState; busy: boolean })
         event.preventDefault();
         form.submit();
       }}
-      className="space-y-3"
+      className="@container space-y-3"
       noValidate
     >
       <div className={`relative pr-14 pl-11 ${FIELD_BOX}`}>
@@ -59,7 +59,7 @@ export function TripForm({ form, busy }: { form: TripFormState; busy: boolean })
         </button>
       </div>
 
-      <div className="grid gap-3 min-[385px]:grid-cols-[minmax(min-content,1.45fr)_minmax(0,1fr)]">
+      <div className="grid gap-3 @min-[22rem]:grid-cols-[minmax(min-content,1.45fr)_minmax(5.5rem,1fr)]">
         <Field
           id="departure"
           label="Departure"
@@ -192,9 +192,9 @@ function Field({ id, label, action, children }: FieldProps) {
 }
 
 function zoneNote({ origin, zone, zoneState }: TripFormState): string {
-  const city = origin?.label.split(",")[0];
   const zoneName = zoneAbbreviation(zone);
-  if (!city) return `Your time zone (${zoneName})`;
+  if (!origin) return `Your time zone (${zoneName})`;
+  const city = townOf(origin.label);
   if (zoneState === "success") return `Local time in ${city} (${zoneName})`;
   if (zoneState === "error") return `Your time zone (${zoneName}); ${city}'s is unknown`;
   return `Looking up the time in ${city}…`;

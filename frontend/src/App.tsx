@@ -107,7 +107,7 @@ export function App() {
       data-trip={trip !== null}
       // On phones: --map is the height of the map with its time slider, and --overlap how much
       // of the map the panel covers. A trip needs more of the map than an empty form does.
-      className="flex h-dvh flex-col overflow-y-auto [--map:60dvh] [--overlap:16dvh] [--panel:min(27rem,50vw)] data-[trip=true]:[--map:max(60dvh,26rem)] data-[trip=true]:[--overlap:1rem] beside:relative beside:overflow-hidden beside:[--overlap:0px]!"
+      className="flex h-dvh flex-col overflow-y-auto [--map:60dvh] [--overlap:16dvh] [--panel:min(27rem,50vw)] data-[trip=true]:[--map:max(60dvh,26rem)] data-[trip=true]:[--overlap:1rem] data-[trip=true]:short:[--map:max(60dvh,23.5rem)] beside:relative beside:overflow-hidden beside:[--overlap:0px]!"
     >
       <aside
         ref={panel}
@@ -124,7 +124,7 @@ export function App() {
         >
           <div className="flex items-center gap-3 px-4 pb-3 sm:px-5 beside:pt-4">
             <img src="/favicon.svg" alt="" className="size-9" />
-            <div>
+            <div className="text-balance">
               <h1 className="text-[17px] leading-tight font-extrabold">
                 Weather-Aware Truck Routing
               </h1>
