@@ -58,7 +58,9 @@ function errorMessage(body: unknown, status: number): string {
     for (const [field, messages] of Object.entries(record)) {
       const first = Array.isArray(messages) ? messages[0] : undefined;
       if (typeof first === "string") {
-        return field === "non_field_errors" ? first : `${fieldLabel(field)}: ${first}`;
+        const label = fieldLabel(field);
+        const says = field === "non_field_errors" || first.startsWith(label);
+        return says ? first : `${label}: ${first}`;
       }
     }
   }

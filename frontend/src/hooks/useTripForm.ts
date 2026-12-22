@@ -4,6 +4,7 @@ import type { Place, PlanRequest } from "../api/types";
 import type { ExampleTrip } from "../lib/examples";
 import {
   BROWSER_ZONE,
+  departureProblem,
   localToInstant,
   nextQuarterHour,
   notBeforeNow,
@@ -44,21 +45,29 @@ export function useTripForm(onPlan: (trip: Trip) => void) {
   // nothing without its zone.
   const ready = !departureEdited || !timezone.isLoading;
 
+  /** The moment of departure, seen from now, and what is wrong with it. */
+  function readDeparture() {
+    const typed = localToInstant(departure, zone);
+    if (!typed) return { instant: null, problem: "empty" } as const;
+    // Untouched, it means "as soon as possible" and never slips into the past.
+    const instant = departureEdited ? typed : notBeforeNow(typed);
+    return { instant, problem: ready ? departureProblem(instant) : null };
+  }
+
   const load = Number(loadText);
   const loadValid =
     loadText.trim() !== "" && Number.isFinite(load) && load >= 0 && load <= MAX_LOAD_LB;
 
   function build(from: Place | null, to: Place | null): Trip | null {
-    const instant = localToInstant(departure, zone);
-    if (!from || !to || !loadValid || !instant) return null;
+    const { instant, problem } = readDeparture();
+    if (!from || !to || !loadValid || !instant || problem) return null;
     return {
       origin: from,
       destination: to,
       request: {
         origin: { lat: from.lat, lon: from.lon },
         destination: { lat: to.lat, lon: to.lon },
-        // Untouched, the departure means "as soon as possible" and never slips into the past.
-        departure: departureEdited ? instant : notBeforeNow(instant),
+        departure: instant,
         load_lb: load,
         interval_miles: interval,
       },
@@ -101,6 +110,7 @@ export function useTripForm(onPlan: (trip: Trip) => void) {
       setDeparture(wallClock(zone));
       setDepartureEdited(false);
     },
+    departureProblem: readDeparture().problem,
     zone,
     zoneState: timezone.status,
     ready,

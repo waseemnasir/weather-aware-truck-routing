@@ -1,6 +1,7 @@
 import { DateTime } from "luxon";
 import { describe, expect, it } from "vitest";
 import {
+  departureProblem,
   localToInstant,
   nextQuarterHour,
   notBeforeNow,
@@ -34,6 +35,16 @@ describe("refreshDeparture", () => {
   it("keeps a recent departure and replaces a stale one", () => {
     expect(refreshDeparture("2026-12-22T14:55:00Z", now)).toBe("2026-12-22T14:55:00Z");
     expect(refreshDeparture("2026-12-22T14:40:00Z", now)).toBe("2026-12-22T15:00:00.000Z");
+  });
+});
+
+describe("departureProblem", () => {
+  const now = Date.parse("2026-12-22T15:00:00Z");
+  it("allows a departure from about now to a week ahead", () => {
+    expect(departureProblem("2026-12-22T14:50:00Z", now)).toBeNull();
+    expect(departureProblem("2026-12-29T15:00:00Z", now)).toBeNull();
+    expect(departureProblem("2026-12-22T14:40:00Z", now)).toBe("past");
+    expect(departureProblem("2026-12-29T15:15:00Z", now)).toBe("far");
   });
 });
 
