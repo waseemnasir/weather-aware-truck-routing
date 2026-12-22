@@ -26,7 +26,7 @@ miles of Severe rain, so the app recommends one that takes 17 minutes longer and
 
 ![The trip on a phone: the map, the recommendation and the checkpoints](docs/phone.webp)
 
-_The same trip leaving eleven hours earlier. Every route meets No Travel rain, so the sign is
+_The same trip leaving the afternoon before. Every route meets No Travel rain, so the sign is
 red and the app suggests leaving later._
 
 ## How it works
