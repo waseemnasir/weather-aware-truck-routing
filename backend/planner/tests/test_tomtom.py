@@ -16,6 +16,7 @@ from planner.services.tomtom import (
     TomTomGeocoder,
     TomTomRouter,
     main_roads,
+    parse_place,
 )
 
 ROUTE_URL = re.compile(r"https://api\.tomtom\.com/routing/1/calculateRoute/.+/json")
@@ -237,12 +238,27 @@ def test_geocoder_suggests_places_as_the_user_types(mocked, geocoder):
 
     assert [(place.label, place.kind) for place in places] == [
         ("Dallas, TX", "city"),
-        ("Dallas Parkway, Plano, TX 75093", "street"),
+        ("Dallas Parkway, Plano, TX", "street"),  # without the postal code
     ]
     path, q = request_of(mocked.calls[0])
     assert path == "/search/2/search/Dallas%2C%20TX.json"
     assert q["typeahead"] == ["true"]
     assert q["countrySet"] == ["US,CA"]
+
+
+@pytest.mark.parametrize(
+    ("address", "label"),
+    [
+        ("Denver, CO", "Denver, CO"),
+        ("350 5th Avenue, New York, NY 10001", "350 5th Avenue, New York, NY"),
+        ("Main Street, Springfield, MO 65802-1234", "Main Street, Springfield, MO"),
+        ("Karachi Drive, Markham ON L3S 0B5", "Karachi Drive, Markham, ON"),
+        ("Old US 50, Salida, CO", "Old US 50, Salida, CO"),
+        ("Quebec", "Quebec"),
+    ],
+)
+def test_places_are_named_without_their_postal_code(address, label):
+    assert parse_place(tt_place(address, 40.0, -90.0)).label == label
 
 
 def test_geocoder_answers_repeat_searches_from_the_cache(mocked, geocoder):

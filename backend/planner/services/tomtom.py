@@ -46,6 +46,7 @@ TRUCK_MAX_SPEED_KMH = 105  # about 65 mph, a common fleet speed limiter
 NOW_TOLERANCE = timedelta(minutes=1)
 MAIN_ROAD_MIN_SHARE = 0.05  # roads under 5% of the trip are left out of the "via" label
 _COMPASS_SUFFIX = re.compile(r" (?:N|S|E|W|NE|NW|SE|SW)$")  # "I-80 W" is I-80
+_STATE_AND_CODE = re.compile(r",? ([A-Z]{2})(?: [0-9A-Z][0-9A-Z -]*)?$")  # ", TX 75093"
 
 _PLACE_KINDS = {
     "Geography": "city",
@@ -273,10 +274,15 @@ def parse_place(item: dict[str, Any]) -> Place:
     address = item.get("address", {})
     position = item["position"]
     return Place(
-        label=address.get("freeformAddress") or address.get("municipality") or "",
+        label=_short_address(address.get("freeformAddress") or address.get("municipality") or ""),
         position=LatLon(position["lat"], position["lon"]),
         kind=_PLACE_KINDS.get(item.get("type", ""), "address"),
     )
+
+
+def _short_address(address: str) -> str:
+    """Street, town and state: "Main Street, Markham ON L3S 0B5" is "Main Street, Markham, ON"."""
+    return _STATE_AND_CODE.sub(r", \1", address)
 
 
 def _unique(places: Iterable[Place]) -> list[Place]:
