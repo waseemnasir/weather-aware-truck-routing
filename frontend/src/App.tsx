@@ -1,13 +1,13 @@
 import { useEffect, useState } from "react";
 import { wakeServer } from "./api/client";
 import { usePlan } from "./api/queries";
-import type { PlanRequest } from "./api/types";
+import type { CheckpointRef, PlanRequest } from "./api/types";
 import { CheckpointTable } from "./components/CheckpointTable";
 import { Recommendation, RouteCard } from "./components/Results";
-import { Legend } from "./components/RiskBits";
 import { TripForm, type TripLabels } from "./components/TripForm";
 import { formatClock, formatPounds } from "./lib/format";
-import { MapView, type CheckpointRef } from "./map/MapView";
+import { ForecastPanel } from "./map/ForecastPanel";
+import { MapView } from "./map/MapView";
 
 function sameTrip(a: PlanRequest, b: PlanRequest): boolean {
   return (
@@ -56,6 +56,10 @@ export function App() {
   }
 
   const departureZone = plan?.routes[0]?.checkpoints[0]?.timezone;
+  const focusedEta =
+    focused && focused.routeId === selectedRouteId
+      ? (selectedRoute?.checkpoints[focused.index]?.eta ?? null)
+      : null;
 
   return (
     <div className="flex h-dvh flex-col-reverse bg-slate-50 text-slate-900 lg:flex-row">
@@ -115,10 +119,8 @@ export function App() {
                   <CheckpointTable
                     route={selectedRoute}
                     focusedIndex={focused?.routeId === selectedRoute.id ? focused.index : null}
-                    onHover={(index) =>
-                      setHighlighted(index === null ? null : { routeId: selectedRoute.id, index })
-                    }
-                    onFocus={(index) => setFocused({ routeId: selectedRoute.id, index })}
+                    onHover={setHighlighted}
+                    onFocus={setFocused}
                   />
                 </section>
               )}
@@ -143,8 +145,23 @@ export function App() {
             setChosenRouteId(checkpoint.routeId);
             setFocused(checkpoint);
           }}
-        />
-        <Legend />
+        >
+          {(map) =>
+            request &&
+            plan &&
+            selectedRoute && (
+              <ForecastPanel
+                key={JSON.stringify([request.origin, request.destination])}
+                map={map}
+                request={request}
+                ready={planQuery.isSuccess && !planQuery.isPlaceholderData}
+                route={selectedRoute}
+                departure={plan.departure}
+                moment={focusedEta}
+              />
+            )
+          }
+        </MapView>
         {planQuery.isFetching && (
           <div className="absolute top-3 left-1/2 -translate-x-1/2 rounded-full bg-slate-900/90 px-4 py-1.5 text-sm text-white shadow-lg">
             Finding truck routes and checking the weather at each checkpoint…

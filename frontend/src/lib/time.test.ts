@@ -1,6 +1,6 @@
 import { DateTime } from "luxon";
 import { describe, expect, it } from "vitest";
-import { localToInstant, nextQuarterHour, zoneAbbreviation } from "./time";
+import { localToInstant, nextQuarterHour, notBeforeNow, zoneAbbreviation } from "./time";
 
 describe("localToInstant", () => {
   it("reads the wall-clock time in the origin's zone", () => {
@@ -12,6 +12,14 @@ describe("localToInstant", () => {
   it("returns null for an empty or broken input", () => {
     expect(localToInstant("", "America/Denver")).toBeNull();
     expect(localToInstant("not a date", "America/Denver")).toBeNull();
+  });
+});
+
+describe("notBeforeNow", () => {
+  const now = Date.parse("2026-12-22T15:00:00Z");
+  it("moves a moment that has passed to the present and leaves others alone", () => {
+    expect(notBeforeNow("2026-12-22T07:45:00-07:00", now)).toBe("2026-12-22T15:00:00.000Z");
+    expect(notBeforeNow("2026-12-22T08:15:00-07:00", now)).toBe("2026-12-22T08:15:00-07:00");
   });
 });
 

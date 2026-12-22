@@ -3,7 +3,13 @@ import { useState, type FormEvent } from "react";
 import { useTimezone } from "../api/queries";
 import type { Place, PlanRequest } from "../api/types";
 import { formatPounds } from "../lib/format";
-import { BROWSER_ZONE, localToInstant, nextQuarterHour, zoneAbbreviation } from "../lib/time";
+import {
+  BROWSER_ZONE,
+  localToInstant,
+  nextQuarterHour,
+  notBeforeNow,
+  zoneAbbreviation,
+} from "../lib/time";
 import { PlaceInput } from "./PlaceInput";
 
 const INTERVALS = [10, 25, 50] as const;
@@ -60,14 +66,20 @@ export function TripForm({ busy, onPlan }: TripFormProps) {
 
   const load = Number(loadText);
   const loadValid = loadText.trim() !== "" && Number.isFinite(load) && load >= 0 && load <= MAX_LOAD_LB;
-  const departureInstant = localToInstant(departure, zone);
+
+  /** An untouched departure means "as soon as possible", so it never slips into the past. */
+  function departureToSend(): string | null {
+    const instant = localToInstant(departure, zone);
+    return instant && !departureEdited ? notBeforeNow(instant) : instant;
+  }
 
   function request(overrides: Partial<PlanRequest> = {}): PlanRequest | null {
-    if (!origin || !destination || !loadValid || !departureInstant) return null;
+    const leaveAt = departureToSend();
+    if (!origin || !destination || !loadValid || !leaveAt) return null;
     return {
       origin: { lat: origin.lat, lon: origin.lon },
       destination: { lat: destination.lat, lon: destination.lon },
-      departure: departureInstant,
+      departure: leaveAt,
       load_lb: load,
       interval_miles: interval,
       ...overrides,

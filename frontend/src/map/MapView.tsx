@@ -7,19 +7,14 @@ import {
   type MapGeoJSONFeature,
 } from "maplibre-gl";
 import workerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?url";
-import { useEffect, useEffectEvent, useRef, useState } from "react";
-import type { Plan } from "../api/types";
+import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react";
+import type { CheckpointRef, Plan } from "../api/types";
 import { formatDuration, formatMiles } from "../lib/format";
 import { labelPosition, planBounds } from "../lib/geo";
 import { checkpointFeatureId } from "../lib/mapData";
 import { RISK_COLOR } from "../lib/risk";
 import { LAYERS, SOURCES, STYLE_URL, addTripLayers, setPlanData, showRoute } from "./layers";
 import { checkpointPopupHtml } from "./popup";
-
-export interface CheckpointRef {
-  routeId: string;
-  index: number;
-}
 
 interface MapViewProps {
   plan: Plan | undefined;
@@ -30,6 +25,8 @@ interface MapViewProps {
   focused: CheckpointRef | null;
   onSelectRoute: (routeId: string) => void;
   onSelectCheckpoint: (checkpoint: CheckpointRef) => void;
+  /** Controls that draw on the map themselves; rendered once it is ready. */
+  children?: (map: MapLibreMap) => ReactNode;
 }
 
 // MapLibre 6 looks for its worker next to its own module file, which the bundler
@@ -45,6 +42,7 @@ export function MapView({
   focused,
   onSelectRoute,
   onSelectCheckpoint,
+  children,
 }: MapViewProps) {
   const container = useRef<HTMLDivElement>(null);
   const [map, setMap] = useState<MapLibreMap | null>(null);
@@ -83,7 +81,8 @@ export function MapView({
     const refOf = (feature: MapGeoJSONFeature | undefined): CheckpointRef | null =>
       feature ? { routeId: String(feature.properties.route), index: Number(feature.properties.index) } : null;
 
-    instance.on("load", () => {
+    // "style.load" rather than "load": routes need not wait for the basemap's tiles.
+    instance.once("style.load", () => {
       addTripLayers(instance);
 
       instance.on("mousemove", LAYERS.checkpoints, (event) => {
@@ -143,7 +142,11 @@ export function MapView({
     if (!map) return;
     setPlanData(map, plan);
     const bounds = plan && planBounds(plan);
-    if (bounds) map.fitBounds(bounds, { padding: 72, maxZoom: 9, duration: 700 });
+    if (!bounds) return;
+    // Leave room for the forecast panel along the bottom, less of it on small screens.
+    const bottom = Math.min(230, map.getContainer().clientHeight * 0.4);
+    const padding = { top: 56, bottom, left: 56, right: 56 };
+    map.fitBounds(bounds, { padding, maxZoom: 9, duration: 700 });
   }, [map, plan]);
 
   // The selected route is drawn on top, in risk colours.
@@ -204,5 +207,10 @@ export function MapView({
 
   // MapLibre's own (unlayered) CSS makes the container position: relative, which beats
   // Tailwind's layered utilities, so size it with height and width instead of inset.
-  return <div ref={container} className="h-full w-full" aria-label="Route map" role="region" />;
+  return (
+    <>
+      <div ref={container} className="h-full w-full" aria-label="Route map" role="region" />
+      {map && children?.(map)}
+    </>
+  );
 }

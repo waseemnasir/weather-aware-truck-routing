@@ -15,6 +15,11 @@ export function localToInstant(local: string, zone: string): string | null {
   return moment.isValid ? moment.toISO({ suppressMilliseconds: true }) : null;
 }
 
+/** The moment itself, or the present if it has already passed. */
+export function notBeforeNow(iso: string, now: number = Date.now()): string {
+  return Date.parse(iso) < now ? new Date(now).toISOString() : iso;
+}
+
 /** The next quarter hour in `zone`, ready for a datetime-local input. */
 export function nextQuarterHour(zone: string, now: DateTime = DateTime.now()): string {
   const local = now.setZone(zone).startOf("minute");

@@ -1,7 +1,7 @@
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useDebouncedValue } from "../hooks/useDebouncedValue";
 import { ApiError, api } from "./client";
-import type { Place, Plan, PlanRequest, TimezoneInfo } from "./types";
+import type { HeatmapData, Place, Plan, PlanRequest, TimezoneInfo } from "./types";
 
 /** Retry once on server or network trouble; a 4xx will not get better by retrying. */
 function retryServerErrors(failures: number, error: Error): boolean {
@@ -43,6 +43,22 @@ export function usePlan(request: PlanRequest | null) {
     staleTime: 5 * 60 * 1000,
     // Keep the last plan on screen while a new one loads, so the map never blanks out.
     placeholderData: keepPreviousData,
+    retry: retryServerErrors,
+  });
+}
+
+/**
+ * The 48-hour forecast over the trip corridor. It waits for the plan (`ready`), whose
+ * routes the server then reuses, and does not depend on the sampling interval.
+ */
+export function useHeatmap(request: PlanRequest, ready: boolean) {
+  const { origin, destination, departure, load_lb } = request;
+  return useQuery<HeatmapData>({
+    queryKey: ["heatmap", { origin, destination, departure, load_lb }],
+    queryFn: ({ signal }) =>
+      api<HeatmapData>("/api/heatmap", { method: "POST", body: JSON.stringify(request), signal }),
+    enabled: ready,
+    staleTime: 10 * 60 * 1000,
     retry: retryServerErrors,
   });
 }

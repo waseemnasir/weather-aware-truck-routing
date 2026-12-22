@@ -1,6 +1,6 @@
 import { DateTime } from "luxon";
-import { useEffect, useRef } from "react";
-import type { RoutePlan } from "../api/types";
+import { memo, useEffect, useRef } from "react";
+import type { CheckpointRef, RoutePlan } from "../api/types";
 import { formatClock } from "../lib/format";
 import { zoneAbbreviation } from "../lib/time";
 import { LevelBadge } from "./RiskBits";
@@ -8,12 +8,20 @@ import { LevelBadge } from "./RiskBits";
 interface CheckpointTableProps {
   route: RoutePlan;
   focusedIndex: number | null;
-  onHover: (index: number | null) => void;
-  onFocus: (index: number) => void;
+  onHover: (checkpoint: CheckpointRef | null) => void;
+  onFocus: (checkpoint: CheckpointRef) => void;
 }
 
-/** Every checkpoint of the selected route: where, when, the weather then, and the risk. */
-export function CheckpointTable({ route, focusedIndex, onHover, onFocus }: CheckpointTableProps) {
+/**
+ * Every checkpoint of the selected route: where, when, the weather then, and the risk.
+ * Memoized, so hovering a row highlights it on the map without redrawing hundreds of rows.
+ */
+export const CheckpointTable = memo(function CheckpointTable({
+  route,
+  focusedIndex,
+  onHover,
+  onFocus,
+}: CheckpointTableProps) {
   const rows = useRef(new Map<number, HTMLTableRowElement>());
 
   useEffect(() => {
@@ -57,6 +65,7 @@ export function CheckpointTable({ route, focusedIndex, onHover, onFocus }: Check
         <tbody className="divide-y divide-slate-100">
           {route.checkpoints.map((checkpoint) => {
             const weather = checkpoint.weather;
+            const ref = { routeId: route.id, index: checkpoint.index };
             return (
               <tr
                 key={checkpoint.index}
@@ -65,12 +74,12 @@ export function CheckpointTable({ route, focusedIndex, onHover, onFocus }: Check
                   else rows.current.delete(checkpoint.index);
                 }}
                 tabIndex={0}
-                onMouseEnter={() => onHover(checkpoint.index)}
-                onClick={() => onFocus(checkpoint.index)}
+                onMouseEnter={() => onHover(ref)}
+                onClick={() => onFocus(ref)}
                 onKeyDown={(event) => {
                   if (event.key === "Enter" || event.key === " ") {
                     event.preventDefault();
-                    onFocus(checkpoint.index);
+                    onFocus(ref);
                   }
                 }}
                 title={checkpoint.risk?.reasons.join("\n") || undefined}
@@ -110,4 +119,4 @@ export function CheckpointTable({ route, focusedIndex, onHover, onFocus }: Check
       </table>
     </div>
   );
-}
+});

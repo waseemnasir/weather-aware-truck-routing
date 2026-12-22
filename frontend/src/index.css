@@ -48,3 +48,12 @@
 .route-label-star {
   @apply text-amber-400;
 }
+
+.truck-marker {
+  z-index: 1; /* above the route labels */
+  @apply grid size-8 place-items-center rounded-full border-2 border-white bg-sky-600 text-white shadow-lg;
+}
+
+.truck-marker > svg {
+  @apply size-5;
+}

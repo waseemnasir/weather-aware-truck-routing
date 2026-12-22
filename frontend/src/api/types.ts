@@ -49,6 +49,12 @@ export interface Checkpoint {
   risk: CheckpointRisk | null;
 }
 
+/** Points at one checkpoint of one route. */
+export interface CheckpointRef {
+  routeId: string;
+  index: number;
+}
+
 export interface Segment {
   level: SegmentLevel;
   coordinates: [number, number][]; // [lon, lat]
@@ -72,6 +78,20 @@ export interface RoutePlan {
   };
   segments: Segment[];
   checkpoints: Checkpoint[];
+}
+
+export type HeatmapMetric = "overall" | "wind" | "rain" | "snow";
+
+/** Risk over the trip corridor, hour by hour after departure. */
+export interface HeatmapData {
+  departure: string; // hour 0
+  hours: number; // the last hour, 48
+  steps_per_level: number; // severities are whole numbers in 1/20 of a risk level
+  cols: number; // the grid is square in Web Mercator; row 0 is the north
+  rows: number;
+  bounds: { west: number; south: number; east: number; north: number };
+  cells: number[]; // row-major indices of the cells inside the corridor
+  metrics: Record<HeatmapMetric, number[]>; // hour by hour, cell by cell; -1 = no forecast
 }
 
 export interface Plan {
