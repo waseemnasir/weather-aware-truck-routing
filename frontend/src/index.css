@@ -685,9 +685,10 @@
   @apply mt-1.5;
 }
 
-/* The map's buttons stand in one column, wide enough for thumbs. */
+/* The map's buttons stand in one column, wide enough for thumbs. Beside the panel, the map
+   credits below them wrap rather than run under it. */
 .maplibregl-ctrl-top-right {
-  @apply top-1 right-1;
+  @apply top-1 right-1 beside:max-w-[calc(100%-var(--panel))];
 }
 
 .maplibregl-ctrl-group {
