@@ -11,7 +11,7 @@ export class MapBoundary extends Component<{ children: ReactNode }, { failed: bo
   override render() {
     if (!this.state.failed) return this.props.children;
     return (
-      <div className="grid h-full place-items-center p-8 text-center text-sm text-slate-600">
+      <div className="col-start-1 row-span-2 grid place-items-center p-8 text-center text-sm text-muted beside:col-start-2">
         <p>
           The map could not start in this browser. It needs WebGL and a working connection.
           <br />

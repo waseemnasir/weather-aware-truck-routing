@@ -209,8 +209,8 @@ def test_heatmap_covers_48_hours_with_the_plans_routes(client, fakes):
     assert heatmap["hours"] == 48
     for name in ("wind", "rain", "snow"):
         assert len(heatmap[name]) == 50 * len(points)
-    # The checkpoints are among the points, and 50 mph with a 20,000 lb load is Severe.
-    assert [-100.0, 30.0] in points
+    # The checkpoints follow the grid, and 50 mph with a 20,000 lb load is Severe.
+    assert [-100.0, 30.0] in points[heatmap["grid_points"] :]
     assert max(heatmap["wind"]) == 500
     assert heatmap["severity"]["wind"][500] == pytest.approx(3.5)
     west, south = min(p[0] for p in points), min(p[1] for p in points)

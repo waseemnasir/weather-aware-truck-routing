@@ -17,32 +17,24 @@ export function formatPounds(pounds: number): string {
 // Building an Intl formatter is slow and using one is fast, and tables show hundreds of times.
 const clocks = new Map<string, Intl.DateTimeFormat>();
 
-function clockIn(zone: string, withZone: boolean): Intl.DateTimeFormat {
-  const key = `${zone} ${withZone}`;
-  let clock = clocks.get(key);
+function clockIn(zone: string): Intl.DateTimeFormat {
+  let clock = clocks.get(zone);
   if (!clock) {
     clock = new Intl.DateTimeFormat("en-US", {
       timeZone: zone,
       weekday: "short",
       hour: "numeric",
       minute: "2-digit",
-      timeZoneName: withZone ? "short" : undefined,
+      timeZoneName: "short",
     });
-    clocks.set(key, clock);
+    clocks.set(zone, clock);
   }
   return clock;
 }
 
-/**
- * A moment shown in the time zone of the place it happens, e.g. "Tue 2:40 PM MST".
- * Leave the zone name out when it is already shown nearby, e.g. in a column header.
- */
-export function formatClock(
-  iso: string,
-  zone?: string | null,
-  { withZone = true }: { withZone?: boolean } = {},
-): string {
+/** A moment shown in the time zone of the place it happens, e.g. "Tue 2:40 PM MST". */
+export function formatClock(iso: string, zone?: string | null): string {
   // Browsers write "Tue, 2:40\u202fPM"; drop the comma and use an ordinary space.
-  const text = clockIn(zone ?? "UTC", withZone).format(new Date(iso));
+  const text = clockIn(zone ?? "UTC").format(new Date(iso));
   return text.replace(",", "").replace(/\u202f/g, " ");
 }

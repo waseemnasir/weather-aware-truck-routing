@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { HeatmapData } from "../api/types";
-import { HeatmapField, SEVERITY_RAMP } from "./heatmap";
+import { HeatmapField, SEVERITY_RAMP, mixPixels, type PixelMix } from "./heatmap";
 import { RISK_COLOR, RISK_LEVELS } from "./risk";
 
 const GRID: [number, number][] = [-1.5, -0.5, 0.5, 1.5].flatMap((lat) =>
@@ -25,6 +25,7 @@ function forecast(rainAtCheckpoint: number[], windEverywhere = [0, 0, 0]): Heatm
     cell_deg: 1,
     bounds: { west: -4, south: -4, east: 4, north: 4 },
     points,
+    grid_points: GRID.length,
     wind: hours.flatMap((h) => points.map(() => windEverywhere[h]!)),
     rain: hours.flatMap((h) => points.map((_, i) => (i === STORM ? rainAtCheckpoint[h]! : 0))),
     snow: hours.flatMap(() => points.map(() => 0)),
@@ -32,20 +33,26 @@ function forecast(rainAtCheckpoint: number[], windEverywhere = [0, 0, 0]): Heatm
   };
 }
 
-function pixelAt(field: HeatmapField, rgba: Uint8ClampedArray, [lon, lat]: [number, number]) {
+const fieldOf = (data: HeatmapData) => new HeatmapField(data, mixPixels(data));
+
+function pixelAt(
+  { width, height }: PixelMix,
+  rgba: Uint8ClampedArray,
+  [lon, lat]: [number, number],
+) {
   // Near the equator Web Mercator is as good as flat.
-  const x = Math.floor(((lon + 4) / 8) * field.width);
-  const y = Math.floor(((4 - lat) / 8) * field.height);
-  const [r, g, b, alpha] = rgba.slice((y * field.width + x) * 4);
+  const x = Math.floor(((lon + 4) / 8) * width);
+  const y = Math.floor(((4 - lat) / 8) * height);
+  const [r, g, b, alpha] = rgba.slice((y * width + x) * 4);
   const color = "#" + [r, g, b].map((part) => part!.toString(16).padStart(2, "0")).join("");
   return { color, alpha: alpha! };
 }
 
 function painted(data: HeatmapData, hour: number, smooth = false) {
-  const field = new HeatmapField(data);
-  const rgba = new Uint8ClampedArray(field.width * field.height * 4);
-  field.paint("overall", hour, rgba, smooth);
-  return (place: [number, number]) => pixelAt(field, rgba, place);
+  const mix = mixPixels(data);
+  const rgba = new Uint8ClampedArray(mix.width * mix.height * 4);
+  new HeatmapField(data, mix).paint("overall", hour, rgba, smooth);
+  return (place: [number, number]) => pixelAt(mix, rgba, place);
 }
 
 describe("SEVERITY_RAMP", () => {
@@ -73,16 +80,38 @@ describe("HeatmapField", () => {
   });
 
   it("lets rain glide between hours during playback", () => {
-    const field = new HeatmapField(forecast([0, 70, 70]));
+    const field = fieldOf(forecast([0, 70, 70]));
     expect(field.severitiesAt("rain", 0, true)[STORM]).toBeCloseTo(3.5 / 2);
     expect(field.severitiesAt("rain", 0)[STORM]).toBe(0);
   });
 
   it("moves the wind gradually from hour to hour", () => {
-    const field = new HeatmapField(forecast([0, 0, 0], [100, 300, 300])); // 1.0, then 3.0
+    const field = fieldOf(forecast([0, 0, 0], [100, 300, 300])); // 1.0, then 3.0
     expect(field.severitiesAt("wind", 0)[0]).toBeCloseTo(2);
     expect(field.severitiesAt("rain", 0)[0]).toBe(0);
     expect(field.severitiesAt("overall", 0)[0]).toBeCloseTo(2);
+  });
+
+  it("melts one metric into the next while the driver switches", () => {
+    const data = forecast([70, 70, 70]); // rain 3.5 at the storm, no wind
+    const mix = mixPixels(data);
+    const field = new HeatmapField(data, mix);
+    const rgba = new Uint8ClampedArray(mix.width * mix.height * 4);
+    const colorAt = (share: number) => {
+      field.paint("wind", 0, rgba, false, { from: "rain", share });
+      return pixelAt(mix, rgba, CHECKPOINT).color;
+    };
+    expect(colorAt(0)).toBe(RISK_COLOR.severe);
+    expect(colorAt(2 / 7)).toBe(RISK_COLOR.high); // the level between the two
+    expect(colorAt(1)).toBe(RISK_COLOR.low);
+  });
+
+  it("counts how much of the corridor is at each level, hour by hour", () => {
+    // The storm sits on a checkpoint, which is not part of the even grid.
+    const field = fieldOf(forecast([70, 70, 70], [100, 300, 300]));
+    expect(field.levelShares("rain")).toEqual([[1, 0, 0, 0, 0]]);
+    const [wind] = field.levelShares("wind"); // 1.0 to 3.0, read at 16:00
+    expect(wind![3]).toBeCloseTo(1);
   });
 
   it("fades out beyond the corridor", () => {

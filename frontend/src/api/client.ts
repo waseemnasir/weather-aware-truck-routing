@@ -1,13 +1,29 @@
 const API_URL = (import.meta.env.VITE_API_URL ?? "").replace(/\/+$/, "");
 
+interface ApiErrorDetails {
+  /** Requests to the weather service that this browser can make in the server's place. */
+  weatherUrls?: string[];
+  /** Seconds after which the same request should work. */
+  waitS?: number | null;
+}
+
 /** An API failure with a message that is safe to show to the user. */
 export class ApiError extends Error {
-  readonly status: number;
+  readonly status: number; // 0 when the server could not be reached
+  readonly weatherUrls: string[];
+  readonly waitS: number | null;
 
-  constructor(message: string, status: number) {
+  constructor(message: string, status: number, details: ApiErrorDetails = {}) {
     super(message);
     this.name = "ApiError";
     this.status = status;
+    this.weatherUrls = details.weatherUrls ?? [];
+    this.waitS = details.waitS ?? null;
+  }
+
+  /** Trouble on the way or on the server may pass; a request it refuses stays refused. */
+  get mayPass(): boolean {
+    return this.status === 0 || this.status >= 500 || this.waitS !== null;
   }
 }
 
@@ -23,7 +39,12 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
     throw new ApiError("Can't reach the server. Check your connection and try again.", 0);
   }
   const body: unknown = await response.json().catch(() => null);
-  if (!response.ok) throw new ApiError(errorMessage(body, response.status), response.status);
+  if (!response.ok) {
+    const { weather_urls } = (body ?? {}) as { weather_urls?: string[] };
+    throw new ApiError(errorMessage(body, response.status), response.status, {
+      weatherUrls: weather_urls,
+    });
+  }
   return body as T;
 }
 

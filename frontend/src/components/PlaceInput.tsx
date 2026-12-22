@@ -1,3 +1,4 @@
+import { Building2, MapPin, Signpost, type LucideIcon } from "lucide-react";
 import { useId, useState, type KeyboardEvent } from "react";
 import { usePlaceSuggestions } from "../api/queries";
 import type { Place } from "../api/types";
@@ -6,11 +7,15 @@ interface PlaceInputProps {
   label: string;
   value: Place | null;
   onChange: (place: Place | null) => void;
-  placeholder?: string;
-  invalid?: boolean;
+  placeholder: string;
+  invalid: boolean;
 }
 
-const KIND_ICON: Record<Place["kind"], string> = { city: "◎", address: "⌂", street: "═" };
+const KIND_ICON: Record<Place["kind"], LucideIcon> = {
+  city: Building2,
+  address: MapPin,
+  street: Signpost,
+};
 
 /** A text box that suggests places as you type (WAI-ARIA combobox). */
 export function PlaceInput({ label, value, onChange, placeholder, invalid }: PlaceInputProps) {
@@ -57,8 +62,12 @@ export function PlaceInput({ label, value, onChange, placeholder, invalid }: Pla
 
   return (
     <div className="relative">
-      <label htmlFor={id} className="mb-1 block text-xs font-medium text-slate-600">
+      <label
+        htmlFor={id}
+        className={`absolute top-2 left-0 text-xs ${invalid ? "font-semibold text-red-800" : "text-muted"}`}
+      >
         {label}
+        {invalid && ": choose a place from the suggestions"}
       </label>
       <input
         id={id}
@@ -82,41 +91,38 @@ export function PlaceInput({ label, value, onChange, placeholder, invalid }: Pla
         onFocus={() => setOpen(true)}
         onBlur={() => setOpen(false)}
         onKeyDown={onKeyDown}
-        className={`w-full rounded-lg border bg-white px-3 py-2 text-sm text-slate-900 shadow-xs outline-none transition placeholder:text-slate-400 focus:border-sky-500 focus:ring-2 focus:ring-sky-500/20 ${
-          invalid ? "border-red-400" : "border-slate-300"
-        }`}
+        className="w-full bg-transparent pt-6 pb-2 text-base font-semibold outline-none placeholder:font-normal placeholder:text-muted/80"
       />
       {typing && suggestions.isError && (
-        <p className="mt-1 text-xs text-red-600">{suggestions.error.message}</p>
+        <p className="pb-2 text-xs text-red-800">{suggestions.error.message}</p>
       )}
       <ul
         id={listId}
         role="listbox"
         aria-label={`${label} suggestions`}
         hidden={!expanded}
-        className="absolute z-20 mt-1 max-h-64 w-full overflow-auto rounded-lg border border-slate-200 bg-white py-1 text-sm shadow-lg"
+        className="absolute top-full -right-2 -left-10 z-20 max-h-72 origin-top overflow-auto rounded-2xl bg-white p-1.5 text-[15px] shadow-float ring-1 ring-line transition duration-200 ease-glide starting:-translate-y-1.5 starting:opacity-0"
       >
-        {options.map((place, index) => (
-          <li
-            key={`${place.label}-${place.lat}-${place.lon}`}
-            id={`${listId}-${index}`}
-            role="option"
-            aria-selected={index === active}
-            onMouseDown={(event) => {
-              event.preventDefault(); // keep focus, so the choice registers before blur
-              choose(place);
-            }}
-            onMouseEnter={() => setActive(index)}
-            className={`flex cursor-pointer items-center gap-2 px-3 py-1.5 ${
-              index === active ? "bg-sky-50 text-sky-900" : "text-slate-700"
-            }`}
-          >
-            <span aria-hidden className="w-4 text-center text-slate-400">
-              {KIND_ICON[place.kind]}
-            </span>
-            <span className="truncate">{place.label}</span>
-          </li>
-        ))}
+        {options.map((place, index) => {
+          const Icon = KIND_ICON[place.kind];
+          return (
+            <li
+              key={`${place.label}-${place.lat}-${place.lon}`}
+              id={`${listId}-${index}`}
+              role="option"
+              aria-selected={index === active}
+              onMouseDown={(event) => {
+                event.preventDefault(); // keep focus, so the choice registers before blur
+                choose(place);
+              }}
+              onMouseEnter={() => setActive(index)}
+              className="flex cursor-pointer items-center gap-2.5 rounded-xl px-2.5 py-2 aria-selected:bg-sign/10"
+            >
+              <Icon aria-hidden className="size-4 shrink-0 text-muted" />
+              <span className="truncate">{place.label}</span>
+            </li>
+          );
+        })}
       </ul>
     </div>
   );

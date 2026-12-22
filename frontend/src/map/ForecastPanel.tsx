@@ -1,10 +1,17 @@
+import { Pause, Play } from "lucide-react";
 import { Marker, type Map as MapLibreMap } from "maplibre-gl";
-import { useEffect, useMemo, useState } from "react";
-import { useHeatmap } from "../api/queries";
-import type { HeatmapMetric, PlanRequest, RoutePlan } from "../api/types";
-import { RiskLegend } from "../components/RiskBits";
+import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
+import { isWaiting, useHeatmap } from "../api/queries";
+import type { Checkpoint, HeatmapMetric, PlanRequest, RoutePlan } from "../api/types";
+import { RiskDot, RiskLegend } from "../components/RiskBits";
+import { SegmentedControl } from "../components/SegmentedControl";
+import { useZoom } from "../hooks/useZoom";
 import { formatClock, formatDuration } from "../lib/format";
+import { kmPerPixel } from "../lib/geo";
+import { animate } from "../lib/motion";
 import { truckProgress } from "../lib/progress";
+import { RISK_COLOR, RISK_LABEL, type SegmentLevel } from "../lib/risk";
+import { LAST_HOUR, Timeline } from "./Timeline";
 import {
   HeatmapPainter,
   addHeatmapLayer,
@@ -12,17 +19,20 @@ import {
   setHeatmapVisible,
   showFrame,
 } from "./heatmapLayer";
+import { truckElement } from "./markers";
 
-const LAST_HOUR = 48;
 const HOUR_MS = 3_600_000;
-const PLAY_HOURS_PER_SECOND = 4;
-const TICKS = [0, 12, 24, 36, 48];
+const PLAY_HOURS_PER_SECOND = 2;
+const GLIDE_MS = 700;
+const BLEND_MS = 450;
+const TRUCK_PX = 43; // its length on the map, see .truck in index.css
 
-const METRICS: { id: HeatmapMetric; label: string }[] = [
-  { id: "overall", label: "All" },
-  { id: "wind", label: "Wind" },
-  { id: "rain", label: "Rain" },
-  { id: "snow", label: "Snow" },
+const LAYERS: { value: HeatmapMetric | "off"; label: string }[] = [
+  { value: "overall", label: "All" },
+  { value: "wind", label: "Wind" },
+  { value: "rain", label: "Rain" },
+  { value: "snow", label: "Snow" },
+  { value: "off", label: "Off" },
 ];
 
 interface ForecastPanelProps {
@@ -32,7 +42,7 @@ interface ForecastPanelProps {
   ready: boolean;
   route: RoutePlan;
   departure: string;
-  /** A moment to jump to: the ETA of the checkpoint the driver picked. */
+  /** A moment to glide to: the ETA of the checkpoint the driver picked. */
   moment: string | null;
 }
 
@@ -46,33 +56,52 @@ export function ForecastPanel({
   moment,
 }: ForecastPanelProps) {
   const forecast = useHeatmap(request, ready);
+  const start = Date.parse(forecast.data?.data.departure ?? departure);
+
   const [hour, setHour] = useState(0);
   const [playing, setPlaying] = useState(false);
   const [metric, setMetric] = useState<HeatmapMetric>("overall");
   const [visible, setVisible] = useState(true);
+  const [blend, setBlend] = useState({ from: metric, share: 1 });
+  const stopBlend = useRef(() => {});
 
-  const start = Date.parse(forecast.data?.departure ?? departure);
-  const [shownMoment, setShownMoment] = useState(moment);
-  if (moment !== shownMoment) {
-    setShownMoment(moment);
-    if (moment) {
-      setHour(Math.min(LAST_HOUR, Math.max(0, (Date.parse(moment) - start) / HOUR_MS)));
-      setPlaying(false);
-    }
+  function chooseLayer(layer: HeatmapMetric | "off") {
+    setVisible(layer !== "off");
+    if (layer === "off" || layer === metric) return;
+    setMetric(layer);
+    stopBlend.current();
+    stopBlend.current = animate(BLEND_MS, (share) => setBlend({ from: metric, share }));
   }
+
+  // The slider glides to a checkpoint's ETA, and the weather and the truck go with it.
+  const stopGlide = useRef(() => {});
+  const glideTo = useEffectEvent((time: number) => {
+    const from = hour;
+    const to = Math.min(LAST_HOUR, Math.max(0, (time - start) / HOUR_MS));
+    setPlaying(false);
+    stopGlide.current = animate(GLIDE_MS, (share) => setHour(from + (to - from) * share));
+  });
+  useEffect(() => {
+    if (!moment) return;
+    glideTo(Date.parse(moment));
+    return () => stopGlide.current();
+  }, [moment]);
 
   const painter = useMemo(
     () => (forecast.data ? new HeatmapPainter(forecast.data) : null),
     [forecast.data],
   );
+  const shares = useMemo(() => painter?.levelShares(metric) ?? null, [painter, metric]);
+  const shown = useRef(false);
   useEffect(() => {
     if (!painter) return;
-    addHeatmapLayer(map, painter);
+    addHeatmapLayer(map, painter, shown.current ? 1 : 0);
+    shown.current = true;
     return () => removeHeatmapLayer(map);
   }, [map, painter]);
   useEffect(() => {
-    if (painter) showFrame(map, painter, metric, hour, playing);
-  }, [map, painter, metric, hour, playing]);
+    if (painter && visible) showFrame(map, painter, { metric, hour, smooth: playing, blend });
+  }, [map, painter, visible, metric, hour, playing, blend]);
   useEffect(() => {
     if (painter) setHeatmapVisible(map, visible);
   }, [map, painter, visible]);
@@ -90,112 +119,100 @@ export function ForecastPanel({
   }, [playing]);
 
   const progress = useMemo(() => truckProgress(route), [route]);
-  const truck = progress(start + hour * HOUR_MS);
-  const lon = truck?.position[0];
-  const lat = truck?.position[1];
-  const marker = useMemo(() => new Marker({ element: truckElement() }), []);
+  const truckKm = TRUCK_PX * kmPerPixel(useZoom(map), route.checkpoints[0]!.lat);
+  const truck = progress?.(start + hour * HOUR_MS, truckKm) ?? null;
+  const level: SegmentLevel | null = truck?.checkpoint
+    ? (truck.checkpoint.risk?.level ?? "unknown")
+    : null;
+  const marker = useMemo(
+    () =>
+      new Marker({
+        element: truckElement(),
+        rotationAlignment: "map",
+        subpixelPositioning: true, // or it would hop from pixel to pixel while playing
+      }),
+    [],
+  );
+  const [lon, lat, heading] = truck ? [...truck.position, truck.heading] : [];
   useEffect(() => {
-    if (lon === undefined || lat === undefined) marker.remove();
-    else marker.setLngLat([lon, lat]).addTo(map);
-  }, [map, marker, lon, lat]);
+    if (lon === undefined || lat === undefined || heading === undefined) return;
+    marker.setLngLat([lon, lat]).setRotation(heading);
+    // Only once: to add it again, MapLibre takes it off the map, and its animation starts over.
+    if (!marker.getElement().isConnected) marker.addTo(map);
+  }, [map, marker, lon, lat, heading]);
+  useEffect(() => {
+    marker.getElement().style.setProperty("--risk", level ? RISK_COLOR[level] : "transparent");
+  }, [marker, level]);
   useEffect(() => () => void marker.remove(), [marker]);
 
   const zone = route.checkpoints[0]?.timezone;
   const quarterHour = Math.round(hour * 4) / 4;
-  const clock = formatClock(new Date(start + quarterHour * HOUR_MS).toISOString(), zone);
-  const tripShare = Math.min(1, route.duration_s / 3600 / LAST_HOUR);
-  const disabled = !forecast.data;
+  const clockAt = (hours: number) =>
+    formatClock(new Date(start + Math.round(hours * 4) * (HOUR_MS / 4)).toISOString(), zone);
+  const elapsed = quarterHour
+    ? `${formatDuration(quarterHour * 3600)} after departure`
+    : "Departure";
 
   return (
     <section
       aria-label="48-hour weather forecast"
-      className="shrink-0 border-t border-slate-200 bg-white px-3 py-2.5 text-slate-700 sm:px-4"
+      className="z-1 col-start-1 row-start-2 animate-rise bg-white px-4 pt-3 pb-7 shadow-float beside:col-start-2 beside:mx-3 beside:mb-3 beside:rounded-3xl beside:px-5 beside:pb-3.5"
     >
       <div className="flex items-center gap-3">
-        <button
-          type="button"
-          disabled={disabled}
-          onClick={() => setPlaying(!playing)}
-          aria-label={playing ? "Pause the forecast" : "Play the forecast"}
-          className="grid size-9 shrink-0 place-items-center rounded-full bg-slate-900 text-white transition hover:bg-slate-700 disabled:opacity-40"
-        >
-          <svg viewBox="0 0 16 16" className="size-3.5" fill="currentColor" aria-hidden>
-            {playing ? <path d="M3 2h4v12H3zM9 2h4v12H9z" /> : <path d="M4 2l10 6-10 6z" />}
-          </svg>
-        </button>
-
-        <div className="min-w-0 flex-1">
-          <div className="flex items-baseline justify-between gap-3 px-2 tabular-nums">
-            <p className="text-sm whitespace-nowrap">
-              <span className="font-semibold text-slate-900">+{Math.floor(quarterHour)} h</span>{" "}
-              {clock}
-            </p>
-            <p className="hidden truncate text-xs text-slate-500 sm:block">
-              {truck
-                ? `Truck near mile ${Math.round(truck.mile)} of ${Math.round(route.distance_miles)}`
-                : `Route ${route.id} has arrived`}
-            </p>
-          </div>
-          <input
-            type="range"
-            min={0}
-            max={LAST_HOUR}
-            step={0.25}
-            value={hour}
-            disabled={disabled}
-            onChange={(event) => {
-              setPlaying(false);
-              setHour(Number(event.target.value));
-            }}
-            aria-label="Hours after departure"
-            aria-valuetext={`${Math.floor(quarterHour)} hours after departure, ${clock}`}
-            className="block w-full cursor-pointer accent-slate-900 disabled:cursor-default disabled:opacity-40"
-          />
-          <div className="px-2" aria-hidden>
-            <div
-              className="h-1 rounded-full bg-sky-500"
-              style={{ width: `${tripShare * 100}%` }}
-              title={`Route ${route.id} is on the road for ${formatDuration(route.duration_s)}`}
-            />
-            <div className="mt-0.5 flex justify-between text-[10px] text-slate-400 tabular-nums">
-              {TICKS.map((tick) => (
-                <span key={tick} className="w-0 overflow-visible whitespace-nowrap first:text-left">
-                  <span className="inline-block -translate-x-1/2">
-                    {tick ? `${tick} h` : "Leave"}
-                  </span>
-                </span>
-              ))}
-            </div>
-          </div>
+        <div className="tabular-nums">
+          <p className="text-[17px] leading-tight font-bold whitespace-nowrap">{clockAt(hour)}</p>
+          <p className="text-[13px] leading-tight whitespace-nowrap text-muted">{elapsed}</p>
         </div>
+        {truck && (
+          <div className="ml-auto min-w-0 text-right">
+            <p className="truncate text-[13px] leading-tight text-muted tabular-nums">
+              {truck.checkpoint
+                ? `Truck at mile ${Math.round(truck.mile)} of ${Math.round(route.distance_miles)}`
+                : `Route ${route.id}`}
+            </p>
+            <p className="flex items-center justify-end gap-1.5 text-sm font-semibold">
+              {level && <RiskDot level={level} />}
+              <span className="truncate">
+                {truck.checkpoint ? weatherAt(truck.checkpoint) : "The truck has arrived"}
+              </span>
+            </p>
+          </div>
+        )}
       </div>
 
-      <div className="mt-1.5 flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5 border-t border-slate-100 pt-2 text-xs">
-        <div className="flex items-center gap-1" role="group" aria-label="Weather shown">
-          {METRICS.map(({ id, label }) => (
-            <button
-              key={id}
-              type="button"
-              aria-pressed={visible && metric === id}
-              onClick={() => {
-                setMetric(id);
-                setVisible(!(visible && metric === id));
-              }}
-              title={
-                visible && metric === id ? "Hide the heatmap" : `Show ${label.toLowerCase()} risk`
-              }
-              className={`rounded-full px-2.5 py-1 transition ${
-                visible && metric === id
-                  ? "bg-slate-900 text-white"
-                  : "text-slate-600 hover:bg-slate-100"
-              }`}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
+      <div className="mt-1 flex items-end gap-2">
+        <PlayButton
+          playing={playing}
+          disabled={!painter}
+          onClick={() => {
+            stopGlide.current();
+            setPlaying(!playing);
+          }}
+        />
+        <Timeline
+          route={route}
+          start={start}
+          hour={hour}
+          onChange={(next) => {
+            stopGlide.current();
+            setPlaying(false);
+            setHour(next);
+          }}
+          shares={shares}
+          clockAt={clockAt}
+          spoken={`${clockAt(hour)}, ${elapsed}`}
+        />
+      </div>
+
+      <div className="mt-2 flex flex-wrap items-center justify-between gap-x-5 gap-y-2">
+        <SegmentedControl
+          label="Weather on the map"
+          options={LAYERS}
+          value={visible ? metric : "off"}
+          onChange={chooseLayer}
+        />
         {forecast.isError ? (
-          <p role="alert" className="text-red-700">
+          <p role="alert" className="text-[13px] text-red-800">
             {forecast.error.message}{" "}
             <button type="button" onClick={() => void forecast.refetch()} className="underline">
               Try again
@@ -204,18 +221,47 @@ export function ForecastPanel({
         ) : forecast.data ? (
           <RiskLegend />
         ) : (
-          <p className="animate-pulse text-slate-500">Loading the 48-hour forecast…</p>
+          <p className="animate-pulse text-[13px] text-muted">
+            {isWaiting(forecast)
+              ? "The weather service is busy, back within a minute…"
+              : "Loading the 48-hour forecast…"}
+          </p>
         )}
       </div>
     </section>
   );
 }
 
-function truckElement(): HTMLElement {
-  const element = document.createElement("div");
-  element.className = "truck-marker";
-  element.title = "The truck at this hour";
-  element.innerHTML =
-    '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M2 6h12v9H2zM15 9h4l3 3v3h-7z"/><circle cx="6.5" cy="17" r="2"/><circle cx="17.5" cy="17" r="2"/></svg>';
-  return element;
+/** What sets the risk at a checkpoint, or how calm it is. */
+function weatherAt(checkpoint: Checkpoint): string {
+  if (!checkpoint.weather || !checkpoint.risk) return "No forecast for this hour";
+  const { reasons, level } = checkpoint.risk;
+  if (reasons.length) return reasons.join(", ");
+  return `${RISK_LABEL[level]} risk, wind ${Math.round(checkpoint.weather.wind_mph)} mph`;
+}
+
+interface PlayButtonProps {
+  playing: boolean;
+  disabled: boolean;
+  onClick: () => void;
+}
+
+function PlayButton({ playing, disabled, onClick }: PlayButtonProps) {
+  const icon = "col-start-1 row-start-1 size-5 fill-current transition duration-300 ease-glide";
+  return (
+    <button
+      type="button"
+      disabled={disabled}
+      onClick={onClick}
+      aria-label={playing ? "Pause the forecast" : "Play the forecast"}
+      // The margin puts its middle on the slider's track.
+      className="mb-2 grid size-11 shrink-0 place-items-center rounded-full bg-sign text-white transition hover:brightness-115 active:scale-92 disabled:opacity-40"
+    >
+      <Play
+        aria-hidden
+        className={`${icon} translate-x-px ${playing ? "scale-50 opacity-0" : ""}`}
+      />
+      <Pause aria-hidden className={`${icon} ${playing ? "" : "scale-50 opacity-0"}`} />
+    </button>
+  );
 }

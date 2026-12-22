@@ -1,65 +1,585 @@
 @import "tailwindcss";
 
-@theme {
-  --font-sans:
-    ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+/* Overpass descends from Highway Gothic, the lettering of American road signs. */
+@font-face {
+  font-family: "Overpass";
+  src: url("@fontsource-variable/overpass/files/overpass-latin-wght-normal.woff2") format("woff2");
+  font-weight: 100 900;
+  font-display: swap;
 }
 
-/* The panel sits beside the map on wide screens and on phones held sideways, else below it. */
+@theme {
+  --font-sans: "Overpass", ui-sans-serif, system-ui, sans-serif;
+
+  --color-ink: #12201b;
+  --color-muted: #56625d;
+  --color-line: #dde2dc;
+  --color-paper: #f6f7f4;
+  --color-sign: #006747; /* the green of guide signs */
+  --color-closed: #a01027;
+  --color-lane: #ffc72c; /* the yellow of centre lines */
+
+  --shadow-card: 0 1px 2px rgb(18 32 27 / 0.07), 0 6px 16px -6px rgb(18 32 27 / 0.16);
+  --shadow-float: 0 1px 3px rgb(18 32 27 / 0.1), 0 18px 44px -14px rgb(18 32 27 / 0.32);
+
+  --ease-glide: cubic-bezier(0.22, 1, 0.36, 1);
+  /* Overshoots a little and settles, like a sign that was just hung up. */
+  --ease-spring: linear(
+    0,
+    0.006,
+    0.025 2.8%,
+    0.101 6.1%,
+    0.539 18.9%,
+    0.721 25.3%,
+    0.849 31.5%,
+    0.937 38.1%,
+    0.968 41.8%,
+    0.991 45.7%,
+    1.006 50.1%,
+    1.015 55%,
+    1.017 63.9%,
+    1.001 86.5%,
+    1
+  );
+
+  --animate-rise: rise 700ms var(--ease-glide) both;
+  --animate-grow: grow 700ms var(--ease-glide);
+  --animate-reveal: reveal 1100ms var(--ease-glide) both;
+
+  @keyframes rise {
+    from {
+      opacity: 0;
+      translate: 0 14px;
+    }
+  }
+  /* The panel, from about the height of the form to that of the window. */
+  @keyframes grow {
+    from {
+      max-height: 35rem;
+    }
+    from,
+    99% {
+      overflow: hidden; /* no scrollbar on the way */
+    }
+  }
+  @keyframes reveal {
+    from {
+      clip-path: inset(0 100% 0 0);
+    }
+    to {
+      clip-path: inset(0);
+    }
+  }
+}
+
+/* The panel floats beside the map on wide screens and on phones held sideways. On other
+   phones it is a sheet that slides up over the map as you scroll. */
 @custom-variant beside {
   @media (width >= 64rem), (width >= 40rem) and (orientation: landscape) {
     @slot;
   }
 }
 
-/* Map popups and route labels are plain DOM inside MapLibre, so they are styled here. */
+@layer base {
+  html {
+    @apply bg-paper font-sans text-ink antialiased;
+  }
 
-.maplibregl-popup-content {
-  @apply rounded-lg px-3 py-2 text-xs leading-relaxed text-slate-700 shadow-lg;
+  button:not(:disabled) {
+    cursor: pointer;
+  }
+
+  :focus-visible {
+    outline: 3px solid var(--color-sign);
+    outline-offset: 2px;
+  }
+
+  /* iPhones centre the date; the other fields start on the left. */
+  ::-webkit-date-and-time-value {
+    text-align: left;
+  }
+
+  [data-scroller] {
+    scrollbar-width: thin;
+    scrollbar-color: rgb(18 32 27 / 0.22) transparent;
+  }
 }
 
-.popup-title {
-  @apply mb-0.5 font-semibold text-slate-900;
+@layer components {
+  /* Opens and closes by height, whatever the height of its content is. */
+  .collapse-box {
+    display: grid;
+    grid-template-rows: 0fr;
+    grid-template-columns: minmax(0, 1fr);
+    opacity: 0;
+    transition:
+      grid-template-rows 500ms var(--ease-glide),
+      opacity 250ms;
+  }
+
+  .collapse-box > div {
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  .collapse-box[data-open="true"] {
+    grid-template-rows: 1fr;
+    opacity: 1;
+  }
+
+  /* Once open, the lists of place suggestions may hang out of the box. */
+  .collapse-box[data-open="true"] > div {
+    overflow: visible;
+    transition: overflow 500ms step-end allow-discrete;
+  }
+
+  /* Lane markings that move like the road under a truck while a plan is on its way. */
+  .lane {
+    position: relative;
+    height: 4px;
+    overflow: hidden;
+  }
+
+  .lane::before {
+    content: "";
+    position: absolute;
+    inset: 0 -26px 0 0;
+    background: repeating-linear-gradient(90deg, var(--color-lane) 0 14px, transparent 14px 26px);
+  }
+
+  .lane[data-moving="true"]::before {
+    animation: drive 420ms linear infinite;
+  }
+
+  /* A guide sign over the highway: green, a white line around it, the exit tab on top. */
+  .road-sign {
+    --sign: var(--color-sign);
+    color: #fff;
+    transform-origin: 50% 0;
+    animation: hang 900ms var(--ease-spring) both;
+  }
+
+  .road-sign[data-closed="true"] {
+    --sign: var(--color-closed);
+  }
+
+  .road-sign-plaque {
+    @apply mr-4 ml-auto w-max rounded-t-xl px-3.5 pt-1.5 pb-1 text-sm font-bold;
+    border: 2px solid #fff;
+    border-bottom: 0;
+    background: var(--sign);
+    box-shadow: 0 0 0 3px var(--sign);
+  }
+
+  .road-sign-face {
+    @apply relative m-[3px] mt-0 rounded-2xl px-4 pt-3.5 pb-3.5;
+    border: 2px solid #fff;
+    background: var(--sign);
+    box-shadow:
+      0 0 0 3px var(--sign),
+      0 14px 30px -10px rgb(18 32 27 / 0.5);
+  }
+
+  .skeleton {
+    position: relative;
+    overflow: hidden;
+  }
+
+  .skeleton::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(100deg, transparent 20%, rgb(255 255 255 / 0.65), transparent 80%);
+    animation: shimmer 1500ms ease-in-out infinite;
+    animation-delay: inherit;
+  }
+
+  .checkpoint-columns {
+    display: grid;
+    grid-template-columns: 1.5rem minmax(0, 1fr) 2.75rem 1.875rem 1.875rem 4.375rem;
+    align-items: center;
+    column-gap: 0.4375rem;
+
+    @container (width < 22rem) {
+      column-gap: 0.25rem;
+    }
+  }
+
+  /* The checkpoint list runs along a road in the colour of the risk. Rows out of sight
+     are not laid out or painted; their fixed height keeps the scrollbar right. */
+  .checkpoint-row {
+    position: relative;
+    height: 2.75rem;
+    cursor: pointer;
+    scroll-margin-top: 2.5rem;
+    content-visibility: auto;
+    contain-intrinsic-height: 2.75rem;
+  }
+
+  .checkpoint-row::before {
+    content: "";
+    position: absolute;
+    inset: 1px 0 1px 1.375rem;
+    border-radius: 0.625rem;
+    background: rgb(18 32 27 / 0.07);
+    opacity: 0;
+    transition: opacity 150ms;
+  }
+
+  .checkpoint-row:hover::before,
+  .checkpoint-row[aria-selected="true"]::before {
+    opacity: 1;
+  }
+
+  .checkpoint-row:focus-visible {
+    outline-offset: -3px;
+    border-radius: 0.625rem;
+  }
+
+  .checkpoint-row > td {
+    position: relative;
+  }
+
+  .checkpoint-road {
+    align-self: stretch;
+  }
+
+  .checkpoint-road::before {
+    content: "";
+    position: absolute;
+    inset: 0 auto 0 6px;
+    width: 8px;
+    background: var(--risk);
+  }
+
+  .checkpoint-row:first-child > .checkpoint-road::before {
+    top: 50%;
+    border-radius: 4px 4px 0 0;
+  }
+
+  .checkpoint-row:last-child > .checkpoint-road::before {
+    bottom: 50%;
+    border-radius: 0 0 4px 4px;
+  }
+
+  .checkpoint-road::after {
+    content: "";
+    position: absolute;
+    top: 50%;
+    left: 10px;
+    width: 14px;
+    height: 14px;
+    translate: -50% -50%;
+    border: 3px solid var(--color-paper);
+    border-radius: 50%;
+    background: var(--risk);
+    transition: scale 300ms var(--ease-spring);
+  }
+
+  .checkpoint-row:hover > .checkpoint-road::after,
+  .checkpoint-row[aria-selected="true"] > .checkpoint-road::after {
+    scale: 1.4;
+  }
+
+  /* The native slider, invisible but for a truck on its thumb. Timeline.tsx draws the track. */
+  .time-slider {
+    @apply m-0 cursor-pointer appearance-none bg-transparent disabled:cursor-default;
+  }
+
+  .time-slider::-webkit-slider-thumb {
+    @apply time-thumb;
+  }
+
+  .time-slider::-moz-range-thumb {
+    @apply time-thumb;
+  }
+
+  .time-slider:active::-webkit-slider-thumb {
+    cursor: grabbing;
+    scale: 1.12;
+  }
+
+  .time-slider:focus-visible {
+    outline: none;
+  }
+
+  .time-slider:focus-visible::-webkit-slider-thumb {
+    outline: 3px solid var(--color-sign);
+    outline-offset: 2px;
+  }
+
+  .time-slider:disabled::-webkit-slider-thumb {
+    opacity: 0.4;
+  }
 }
 
-.popup-level {
-  @apply mt-1 flex items-center gap-1.5 font-semibold text-slate-900;
+@utility time-thumb {
+  appearance: none;
+  box-sizing: border-box;
+  width: 36px;
+  height: 24px;
+  border: 2px solid var(--color-ink);
+  border-radius: 12px;
+  background: #fff
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 14' fill='%2312201b'%3E%3Cpath d='M1 1h13v9H1zM15.5 3h3.8L22.5 6.5V10h-7z'/%3E%3Ccircle cx='5' cy='11' r='2.2' stroke='%23fff'/%3E%3Ccircle cx='18.5' cy='11' r='2.2' stroke='%23fff'/%3E%3C/svg%3E")
+    center / 20px no-repeat;
+  box-shadow: 0 2px 6px rgb(18 32 27 / 0.3);
+  cursor: grab;
+  transition: scale 250ms var(--ease-spring);
 }
 
-.popup-level > span {
-  @apply inline-block size-2 rounded-full;
+@keyframes drive {
+  to {
+    translate: 26px 0;
+  }
 }
 
-.popup-reasons {
-  @apply mt-0.5 text-slate-600;
+@keyframes hang {
+  from {
+    opacity: 0;
+    transform: perspective(700px) rotateX(-75deg);
+  }
+  30% {
+    opacity: 1;
+  }
+}
+
+@keyframes shimmer {
+  from {
+    transform: translateX(-100%);
+  }
+  60%,
+  to {
+    transform: translateX(100%);
+  }
+}
+
+@keyframes pop {
+  from {
+    opacity: 0;
+    scale: 0.4;
+  }
+}
+
+@keyframes drop {
+  from {
+    opacity: 0;
+    translate: 0 -28px;
+  }
+}
+
+@keyframes ripple {
+  from {
+    opacity: 0.7;
+    scale: 0.5;
+  }
+  to {
+    opacity: 0;
+    scale: 1.5;
+  }
+}
+
+/* Markers and popups are plain DOM inside MapLibre, which moves their outer element. */
+
+.maplibregl-map {
+  font: inherit;
+}
+
+.pin-origin {
+  width: 18px;
+  height: 18px;
+  border: 5px solid var(--color-ink);
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 0 0 2px #fff;
+  animation: pop 500ms var(--ease-spring) both;
+}
+
+.pin-destination {
+  width: 30px;
+  height: 38px;
+  fill: var(--color-sign);
+  stroke: #fff;
+  stroke-width: 2;
+  filter: drop-shadow(0 3px 3px rgb(18 32 27 / 0.35));
+  animation: drop 600ms var(--ease-spring) both;
+}
+
+.pin-destination circle {
+  fill: #fff;
+  stroke: none;
+}
+
+.route-label,
+.example-label {
+  @apply flex cursor-pointer items-center rounded-full bg-white font-bold whitespace-nowrap shadow-card transition-colors duration-300;
+  /* The map centres a label by half its width; half a pixel would blur the text. */
+  width: calc-size(max-content, round(up, size, 2px));
 }
 
 .route-label {
-  @apply flex cursor-pointer items-center gap-1.5 rounded-full border border-slate-300 bg-white/95 py-0.5 pr-2.5 pl-0.5 text-xs font-medium whitespace-nowrap text-slate-700 shadow-md transition-colors;
+  @apply gap-1.5 py-1 pr-3 pl-1 text-sm;
+  animation: pop 600ms var(--ease-spring) var(--wait, 0s) both;
+}
+
+.route-label > b {
+  @apply grid size-6 place-items-center rounded-full font-extrabold text-white;
+  background: var(--risk);
+}
+
+.route-label > span {
+  @apply font-medium opacity-75;
 }
 
 .route-label:hover {
-  @apply border-slate-500;
+  @apply bg-paper;
 }
 
-.route-label[data-selected="true"] {
-  @apply border-slate-900 bg-slate-900 text-white;
+/* A small map has no room for more than the time, nor for zoom buttons: phones pinch. */
+@container (width < 40rem) or (height < 26rem) {
+  .maplibregl-ctrl-group {
+    display: none;
+  }
+
+  .route-label {
+    @apply gap-1 pr-2.5 text-[13px];
+  }
+
+  .route-label > b {
+    @apply size-5;
+  }
+
+  .route-label > span {
+    display: none;
+  }
 }
 
-.route-label-id {
-  @apply grid size-5 place-items-center rounded-full text-[11px] font-bold text-white;
-  background-color: var(--risk);
+[data-selected="true"] > .route-label {
+  @apply bg-ink text-white;
 }
 
-.route-label-star {
-  @apply text-amber-400;
+.maplibregl-marker[data-selected="true"] {
+  z-index: 1;
 }
 
-.truck-marker {
-  z-index: 1; /* above the route labels */
-  @apply grid size-8 place-items-center rounded-full border-2 border-white bg-sky-600 text-white shadow-lg;
+.example-label {
+  @apply px-3.5 py-1.5 text-[13px] hover:bg-ink hover:text-white;
+  animation: pop 600ms var(--ease-spring) 500ms both;
 }
 
-.truck-marker > svg {
-  @apply size-5;
+/* Nor for the names of the example trips; the form lists them too. */
+@container (width < 60rem) or (height < 26rem) {
+  .example-label {
+    display: none;
+  }
+}
+
+.truck {
+  position: relative;
+  width: 18px;
+  animation: pop 600ms var(--ease-spring) var(--wait, 0s) both;
+}
+
+.maplibregl-marker:has(> .truck) {
+  z-index: 2;
+}
+
+.truck > svg {
+  position: relative;
+  display: block;
+  filter: drop-shadow(0 2px 3px rgb(18 32 27 / 0.45));
+}
+
+/* A ripple in the colour of the risk the truck is in. */
+.truck::before {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 60px;
+  height: 60px;
+  margin: -30px;
+  border-radius: 50%;
+  background: var(--risk);
+  opacity: 0.25; /* the ripple at rest, for drivers who asked for less motion */
+  scale: 0.8;
+  animation: ripple 1800ms ease-out infinite;
+}
+
+.maplibregl-popup {
+  z-index: 3;
+}
+
+.maplibregl-popup-content {
+  @apply rounded-2xl px-4 py-3 font-sans text-[13px] text-ink shadow-float;
+  animation: rise 250ms var(--ease-glide) both;
+}
+
+.popup-title {
+  @apply flex items-center justify-between gap-4 text-base font-extrabold;
+}
+
+.popup-level {
+  @apply flex items-center gap-1.5 text-[13px] font-semibold;
+}
+
+.popup-level::before {
+  @apply size-2.5 rounded-full;
+  content: "";
+  background: var(--risk);
+}
+
+.popup-when {
+  @apply text-muted;
+}
+
+.popup-weather {
+  @apply mt-2 flex gap-4 border-t border-line pt-2 tabular-nums;
+}
+
+.popup-weather dt {
+  @apply text-xs text-muted;
+}
+
+.popup-weather dd {
+  @apply text-[15px] leading-tight font-bold whitespace-nowrap;
+}
+
+.popup-weather small {
+  @apply text-[11px] font-medium text-muted;
+}
+
+.popup-note {
+  @apply mt-1.5;
+}
+
+.maplibregl-ctrl-group {
+  @apply overflow-hidden rounded-2xl shadow-float;
+}
+
+.maplibregl-ctrl-top-right {
+  @apply top-1 right-1;
+}
+
+.maplibregl-ctrl-attrib {
+  font: 500 11px/20px var(--font-sans);
+}
+
+/* Safari on an iPhone zooms in on a field with smaller text, and stays there. */
+@media (pointer: coarse) {
+  input {
+    font-size: 1rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    animation-duration: 1ms !important;
+    animation-delay: 0ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 1ms !important;
+    transition-delay: 0ms !important;
+  }
 }

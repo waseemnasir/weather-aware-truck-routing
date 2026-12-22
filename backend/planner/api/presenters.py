@@ -172,6 +172,7 @@ def heatmap_json(heatmap: Heatmap) -> dict[str, Any]:
             "east": southeast.lon,
             "south": southeast.lat,
         },
+        "grid_points": len(heatmap.grid.centers),
         "points": [
             [round(p.lon, COORD_DECIMALS), round(p.lat, COORD_DECIMALS)] for p in heatmap.points
         ],

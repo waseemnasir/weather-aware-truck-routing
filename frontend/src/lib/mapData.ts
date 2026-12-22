@@ -1,8 +1,8 @@
 /** GeoJSON for the map, built from a plan. */
 
 import type { FeatureCollection, LineString, Point } from "geojson";
-import type { Plan } from "../api/types";
-import { routeCoordinates } from "./geo";
+import type { Plan, RoutePlan } from "../api/types";
+import { arcBetween, mercator, routeCoordinates, type Position } from "./geo";
 import type { SegmentLevel } from "./risk";
 
 export const EMPTY_COLLECTION: FeatureCollection = { type: "FeatureCollection", features: [] };
@@ -12,44 +12,28 @@ export function checkpointFeatureId(routeIndex: number, checkpointIndex: number)
   return routeIndex * 10_000 + checkpointIndex;
 }
 
-export function routeLines(plan: Plan): FeatureCollection<LineString, { route: string }> {
+export function routeLines(plan: Plan): FeatureCollection<LineString> {
   return {
     type: "FeatureCollection",
     features: plan.routes.map((route, i) => ({
       type: "Feature",
       id: i,
-      properties: { route: route.id },
+      properties: { route: route.id, slot: i },
       geometry: { type: "LineString", coordinates: routeCoordinates(route) },
     })),
   };
 }
 
-export function riskSegments(
-  plan: Plan,
-): FeatureCollection<LineString, { route: string; level: SegmentLevel }> {
+export function checkpointPoints(plan: Plan): FeatureCollection<Point> {
   return {
     type: "FeatureCollection",
-    features: plan.routes.flatMap((route) =>
-      route.segments.map((segment) => ({
-        type: "Feature" as const,
-        properties: { route: route.id, level: segment.level },
-        geometry: { type: "LineString" as const, coordinates: segment.coordinates },
-      })),
-    ),
-  };
-}
-
-export function checkpointPoints(
-  plan: Plan,
-): FeatureCollection<Point, { route: string; index: number; level: SegmentLevel }> {
-  return {
-    type: "FeatureCollection",
-    features: plan.routes.flatMap((route, routeIndex) =>
+    features: plan.routes.flatMap((route, slot) =>
       route.checkpoints.map((checkpoint) => ({
         type: "Feature" as const,
-        id: checkpointFeatureId(routeIndex, checkpoint.index),
+        id: checkpointFeatureId(slot, checkpoint.index),
         properties: {
           route: route.id,
+          slot,
           index: checkpoint.index,
           level: checkpoint.risk?.level ?? ("unknown" as const),
         },
@@ -59,24 +43,38 @@ export function checkpointPoints(
   };
 }
 
-export function tripEnds(plan: Plan): FeatureCollection<Point, { kind: "origin" | "destination" }> {
-  const line = plan.routes[0] ? routeCoordinates(plan.routes[0]) : [];
-  const first = line[0];
-  const last = line[line.length - 1];
-  if (!first || !last) return { type: "FeatureCollection", features: [] };
+/** Curves between places, for trips that have no routes yet. */
+export function tripArcs(trips: [Position, Position][]): FeatureCollection<LineString> {
   return {
     type: "FeatureCollection",
-    features: [
-      {
-        type: "Feature",
-        properties: { kind: "origin" },
-        geometry: { type: "Point", coordinates: first },
-      },
-      {
-        type: "Feature",
-        properties: { kind: "destination" },
-        geometry: { type: "Point", coordinates: last },
-      },
-    ],
+    features: trips.map(([from, to]) => ({
+      type: "Feature",
+      properties: {},
+      geometry: { type: "LineString", coordinates: arcBetween(from, to) },
+    })),
   };
+}
+
+/**
+ * Where each stretch of equal risk starts along the route, from 0 to 1.
+ *
+ * MapLibre measures "line-progress" on its flat map, where a mile in the north is longer
+ * than one in the south, so the miles of the plan would put the colours in the wrong place.
+ */
+export function riskStarts(
+  route: Pick<RoutePlan, "segments">,
+): { level: SegmentLevel; start: number }[] {
+  const lengths = route.segments.map(({ coordinates }) => {
+    const points = coordinates.map(mercator);
+    return points
+      .slice(1)
+      .reduce((sum, [x, y], i) => sum + Math.hypot(x - points[i]![0], y - points[i]![1]), 0);
+  });
+  const total = lengths.reduce((sum, length) => sum + length, 0) || 1;
+  let passed = 0;
+  return route.segments.map(({ level }, i) => {
+    const start = passed / total;
+    passed += lengths[i]!;
+    return { level, start };
+  });
 }

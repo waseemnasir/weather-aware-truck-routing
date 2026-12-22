@@ -11,8 +11,6 @@ export interface Place {
 
 export interface TimezoneInfo {
   timezone: string; // IANA name, e.g. "America/Denver"
-  abbreviation: string; // e.g. "MST"
-  now: string;
 }
 
 export interface PlanRequest {
@@ -90,6 +88,7 @@ export interface HeatmapData {
   cell_deg: number; // spacing of the even points, in degrees of longitude
   bounds: { west: number; south: number; east: number; north: number };
   points: [number, number][]; // [lon, lat]: an even grid, then every checkpoint
+  grid_points: number; // how many of the points are the grid
   // Hour by hour and point by point; -1 = no forecast.
   wind: number[]; // tenths of a mph, at the start of the hour
   rain: number[]; // hundredths of an inch, during the hour

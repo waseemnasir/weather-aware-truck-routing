@@ -19,8 +19,5 @@ describe("formatMiles", () => {
 describe("formatClock", () => {
   it("shows the moment in the local zone of the place", () => {
     expect(formatClock("2026-12-22T15:00:00Z", "America/Denver")).toBe("Tue 8:00 AM MST");
-    expect(formatClock("2026-12-22T15:00:00Z", "America/Denver", { withZone: false })).toBe(
-      "Tue 8:00 AM",
-    );
   });
 });
