@@ -49,10 +49,10 @@ const RAMP_RGB = Uint32Array.from(
 );
 
 const HOUR_MS = 3_600_000;
-// Distances between a pixel and the forecast points around it, in grid cells.
-const REACH = 1.6; // points farther away do not count
-const FADE_FROM = 0.8; // the corridor starts to fade this far from its nearest point,
-const FADE_TO = 1.5; // and is gone here
+const REACH = 1.6; // points farther from a pixel than this many grid cells do not count
+// The corridor fades out where the weights of the points around a pixel add up to less
+// than this. The distance to the nearest point would do too, but it scallops the edge.
+const FULL_WEIGHT = 0.35;
 
 /** Web Mercator, from 0 to 1: the map's own projection, so the image lines up with it. */
 function mercator([lon, lat]: [number, number]): [number, number] {
@@ -127,28 +127,26 @@ export class HeatmapField {
           const y = row + (py + 0.5) / PIXELS_PER_CELL;
           for (let px = 0; px < PIXELS_PER_CELL; px++) {
             const x = col + (px + 0.5) / PIXELS_PER_CELL;
-            let nearest = Infinity;
             let total = 0;
             const first = weights.length;
             for (const point of nearby) {
               const place = places[point]!;
               const distance = Math.hypot(place.x - x, place.y - y);
               if (distance >= REACH) continue;
-              nearest = Math.min(nearest, distance);
               // Franke and Little's weights: huge up close, fading to nothing at REACH.
               const weight = ((REACH - distance) / (REACH * Math.max(distance, 0.02))) ** 2;
               neighbors.push(point);
               weights.push(weight);
               total += weight;
             }
-            const outside = Math.min(1, Math.max(0, (nearest - FADE_FROM) / (FADE_TO - FADE_FROM)));
-            if (outside === 1) {
+            const inside = Math.min(1, total / FULL_WEIGHT);
+            if (inside < 0.05) {
               neighbors.length = weights.length = first;
               continue;
             }
             for (let i = first; i < weights.length; i++) weights[i]! /= total;
             pixels.push((row * PIXELS_PER_CELL + py) * this.width + col * PIXELS_PER_CELL + px);
-            fade.push(1 - outside * outside * (3 - 2 * outside));
+            fade.push(inside * inside * (3 - 2 * inside));
             starts.push(weights.length);
           }
         }

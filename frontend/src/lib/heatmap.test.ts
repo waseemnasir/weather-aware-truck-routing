@@ -92,6 +92,14 @@ describe("HeatmapField", () => {
     expect(at([3.8, 3.8]).alpha).toBe(0);
   });
 
+  it("fades along a straight edge, not in scallops around the points", () => {
+    const at = painted(forecast([0, 0, 0], [350, 350, 350]), 0);
+    const overPoint = at([0.5, 2.5]).alpha;
+    const betweenPoints = at([0, 2.5]).alpha;
+    expect(betweenPoints).toBeGreaterThan(20);
+    expect(Math.abs(overPoint - betweenPoints)).toBeLessThan(15);
+  });
+
   it("leaves out points without a forecast", () => {
     const data = forecast([-1, 70, 70]);
     expect(painted(data, 0)(CHECKPOINT).color).toBe(RISK_COLOR.low); // from its neighbours
