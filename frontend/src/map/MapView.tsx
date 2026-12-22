@@ -6,21 +6,14 @@ import {
   Popup,
   setWorkerUrl,
   type MapGeoJSONFeature,
-  type PaddingOptions,
 } from "maplibre-gl";
-import workerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?url";
+import workerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url";
 import { useEffect, useEffectEvent, useMemo, useRef, useState, type ReactNode } from "react";
-import { Maximize } from "lucide-react";
+import { createPortal } from "react-dom";
+import { Route } from "lucide-react";
 import type { CheckpointRef, Place, Plan } from "../api/types";
 import { EXAMPLES, type ExampleTrip } from "../lib/examples";
-import {
-  arcBetween,
-  boundsOf,
-  labelPositions,
-  planBounds,
-  type Bounds,
-  type Position,
-} from "../lib/geo";
+import { arcBetween, boundsOf, planBounds, type Bounds, type Position } from "../lib/geo";
 import { checkpointFeatureId } from "../lib/mapData";
 import { animate } from "../lib/motion";
 import { BASEMAP, retireOutline } from "./basemap";
@@ -36,8 +29,11 @@ import {
   setArcs,
   setPlanData,
 } from "./layers";
-import { exampleElement, pinElement, routeLabelElement } from "./markers";
+import { cornerElement, exampleElement, pinElement } from "./markers";
 import { checkpointPopupHtml } from "./popup";
+import { frame, insets } from "./stage";
+import { useCamera } from "./useCamera";
+import { useRouteLabels } from "./useRouteLabels";
 
 interface MapViewProps {
   /** The places chosen so far. */
@@ -59,7 +55,8 @@ interface MapViewProps {
 }
 
 // MapLibre 6 looks for its worker next to its own module file, which the bundler
-// moves; point it at the copy Vite serves and emits instead.
+// moves; point it at the copy Vite serves and emits instead. Vite names that one .js:
+// some hosts do not know .mjs, and a browser refuses a worker that is not JavaScript.
 setWorkerUrl(workerUrl);
 
 const LOWER_48: Bounds = [
@@ -67,45 +64,10 @@ const LOWER_48: Bounds = [
   [-67.5, 49],
 ];
 const POPUP = { closeButton: false, closeOnClick: false, offset: 14, maxWidth: "290px" };
-const LABEL_GAP_PX = 6;
-const PIN_PX = 40; // the destination's pin stands this high above its place
 const FIRST_DRAWING_MS = 1600;
 const NEXT_DRAWING_MS = 750;
 
 const positionOf = (place: Place): Position => [place.lon, place.lat];
-
-/** How far the panels reach over the map on each side. `stage` fills what they leave free. */
-function insets(map: MapLibreMap, stage: HTMLElement): Required<PaddingOptions> {
-  const all = map.getContainer().getBoundingClientRect();
-  const free = stage.getBoundingClientRect();
-  return {
-    top: free.top - all.top,
-    right: all.right - free.right,
-    bottom: all.bottom - free.bottom,
-    left: free.left - all.left,
-  };
-}
-
-/** The camera options with which `bounds` fills the free part of the map. */
-function framing(map: MapLibreMap, stage: HTMLElement, bounds: Bounds) {
-  const { top, right, bottom, left } = insets(map, stage);
-  const { clientWidth, clientHeight } = stage;
-  const margin = Math.min(64, 0.14 * Math.min(clientWidth, clientHeight));
-  const padding = {
-    top: top + Math.max(margin, PIN_PX),
-    right: right + margin,
-    bottom: bottom + margin,
-    left: left + margin,
-  };
-  // Around a single place, show enough of the country to see where it is.
-  const [[west, south], [east, north]] = bounds;
-  return { padding, maxZoom: west === east && south === north ? 6 : 8.5 };
-}
-
-function frame(map: MapLibreMap, stage: HTMLElement, bounds: Bounds, duration = 1100): void {
-  map.resize(); // on phones the forecast panel may just have taken some of the map's height
-  map.fitBounds(bounds, { ...framing(map, stage, bounds), duration });
-}
 
 /** MapLibre opens the map credits on load; a trip needs the room, so leave only their button. */
 function foldAttribution(map: MapLibreMap): void {
@@ -141,6 +103,7 @@ export function MapView({
   const container = useRef<HTMLDivElement>(null);
   const stage = useRef<HTMLDivElement>(null);
   const [map, setMap] = useState<MapLibreMap | null>(null);
+  const [corner] = useState(cornerElement);
 
   const pickRoute = useEffectEvent((routeId: string) => onSelectRoute(routeId));
   const pickCheckpoint = useEffectEvent((ref: CheckpointRef) => onSelectCheckpoint(ref));
@@ -165,6 +128,7 @@ export function MapView({
     retireOutline(instance);
     frame(instance, free, LOWER_48, 0);
     instance.addControl(new NavigationControl({ showCompass: false }), "top-right");
+    instance.addControl({ onAdd: () => corner, onRemove: () => corner.remove() }, "top-right");
     instance.addControl(new AttributionControl({ compact: true }), "top-right");
     instance.touchZoomRotate.disableRotation();
 
@@ -239,23 +203,17 @@ export function MapView({
       popup.remove();
       instance.remove();
     };
-  }, []);
+  }, [corner]);
 
   usePin(map, "origin", origin);
   usePin(map, "destination", destination);
 
   // The camera follows the trip: first the chosen places, then the routes between them.
-  // Kept as text, so a new plan along the same roads does not move a map the driver zoomed.
   const inView = useMemo(() => {
     const places = [origin, destination].filter((place) => place !== null).map(positionOf);
-    return JSON.stringify(plan ? planBounds(plan) : boundsOf(places));
+    return JSON.stringify((plan ? planBounds(plan) : boundsOf(places)) ?? LOWER_48);
   }, [origin, destination, plan]);
-  function showWholeTrip() {
-    const bounds = JSON.parse(inView) as Bounds | null;
-    if (map && stage.current && bounds) frame(map, stage.current, bounds);
-  }
-  const followTrip = useEffectEvent(showWholeTrip);
-  useEffect(() => followTrip(), [map, inView]);
+  const camera = useCamera(map, stage, inView);
 
   // Until there are routes, arcs: the examples, or the trip in the form.
   const idle = !origin && !destination && !plan;
@@ -311,40 +269,7 @@ export function MapView({
     });
   }, [map, plan, inView, slot]);
 
-  // A label for each route, placed where the routes are farthest apart.
-  const labels = useRef(new Map<string, HTMLElement>());
-  useEffect(() => {
-    const bounds = JSON.parse(inView) as Bounds | null;
-    if (!map || !stage.current || !plan || !bounds) return;
-    const elements = labels.current;
-    const markers = plan.routes.map((route) => {
-      const element = routeLabelElement(route, () => pickRoute(route.id));
-      // On a new trip the labels wait until the roads have reached them.
-      element.style.setProperty("--wait", drawn.current.roads === inView ? "0s" : "1.1s");
-      elements.set(route.id, element);
-      return new Marker({ element }).setLngLat(bounds[0]).addTo(map);
-    });
-    // On the page the labels have their size; at this zoom they must not cover each other.
-    const { zoom = 0 } = map.cameraForBounds(bounds, framing(map, stage.current, bounds)) ?? {};
-    const worldPx = 512 * 2 ** zoom;
-    const sizes = markers.map((marker): [number, number] => {
-      const { offsetWidth, offsetHeight } = marker.getElement();
-      return [(offsetWidth + LABEL_GAP_PX) / worldPx, (offsetHeight + LABEL_GAP_PX) / worldPx];
-    });
-    labelPositions(plan.routes, sizes).forEach((position, i) => {
-      if (position) markers[i]!.setLngLat(position);
-      else markers[i]!.remove();
-    });
-    return () => {
-      for (const marker of markers) marker.remove();
-      elements.clear();
-    };
-  }, [map, plan, inView]);
-  useEffect(() => {
-    for (const [routeId, element] of labels.current) {
-      element.setAttribute("data-selected", String(routeId === selectedRouteId));
-    }
-  }, [map, plan, selectedRouteId]);
+  useRouteLabels(map, stage, plan, selectedRouteId, onSelectRoute);
 
   // Highlight a checkpoint from outside the map (its table row is hovered).
   useEffect(() => {
@@ -383,23 +308,17 @@ export function MapView({
   }, [map, highlighted]);
 
   // Bring a checkpoint into view when it is picked from the table.
+  const lookAt = useEffectEvent(camera.lookAt);
   useEffect(() => {
-    if (!map || !stage.current || !focused) return;
-    const found = findCheckpoint(focused);
-    if (!found) return;
-    const { top, right, bottom, left } = insets(map, stage.current);
-    map.easeTo({
-      center: [found.checkpoint.lon, found.checkpoint.lat],
-      zoom: Math.max(map.getZoom(), 7),
-      offset: [(left - right) / 2, (top - bottom) / 2], // the middle of the free part
-      duration: 900,
-    });
+    const found = focused && findCheckpoint(focused);
+    if (found) lookAt([found.checkpoint.lon, found.checkpoint.lat]);
   }, [map, focused]);
 
   return (
     <>
       <div
-        className={`col-start-1 row-start-1 transition-opacity duration-700 beside:col-end-3 beside:row-end-3 ${map ? "" : "opacity-0"}`}
+        // Isolated, so that the truck and the popups pass under the panels, not over them.
+        className={`isolate col-start-1 row-start-1 transition-opacity duration-700 beside:col-end-3 beside:row-end-3 ${map ? "" : "opacity-0"}`}
       >
         {/* Its class list must not change here: MapLibre adds its own classes to it. */}
         <div
@@ -412,18 +331,21 @@ export function MapView({
       <div
         ref={stage}
         className="pointer-events-none z-1 col-start-1 row-start-1 mb-(--overlap) beside:col-start-2"
-      >
-        {map && plan && (
+      />
+      {map &&
+        plan &&
+        createPortal(
           <button
             type="button"
-            onClick={showWholeTrip}
-            className="pointer-events-auto m-3 flex animate-rise items-center gap-1.5 rounded-full bg-white px-3.5 py-2 text-[13px] font-semibold shadow-float transition active:scale-95"
+            onClick={camera.showAll}
+            aria-label="Whole trip"
+            title="Whole trip"
+            className="grid size-full animate-rise place-items-center"
           >
-            <Maximize aria-hidden className="size-3.5" />
-            Whole trip
-          </button>
+            <Route aria-hidden className="size-4.5" />
+          </button>,
+          corner,
         )}
-      </div>
       {map && children?.(map)}
     </>
   );

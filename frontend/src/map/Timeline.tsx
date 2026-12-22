@@ -92,7 +92,7 @@ const HourColumns = memo(function HourColumns({ shares }: { shares: number[][] |
   return (
     <div
       aria-hidden
-      className="flex h-8 items-end border-b border-line [@media(max-height:26rem)]:hidden"
+      className="flex h-8 items-end border-b border-line short:@max-[36rem]:h-6 [@media(max-height:26rem)]:hidden"
     >
       {hours.map((levels, hour) => (
         <div

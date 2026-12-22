@@ -17,6 +17,7 @@ export function pinElement(kind: "origin" | "destination"): HTMLElement {
       : `<svg class="pin-destination" viewBox="0 0 30 38" aria-hidden="true">
            <path d="M15 1.5C7.5 1.5 1.5 7.4 1.5 14.7 1.5 24.5 15 36.5 15 36.5s13.5-12 13.5-21.8C28.5 7.4 22.5 1.5 15 1.5Z"/>
            <circle cx="15" cy="14.5" r="5"/>
+           <path class="pin-check" d="m11 14.8 2.9 2.9 5.4-6"/>
          </svg>`,
   );
 }
@@ -51,6 +52,13 @@ export function routeLabelElement(route: RoutePlan, onClick: () => void): HTMLEl
   });
   outer.append(button);
   return outer;
+}
+
+/** An empty place among the map's own buttons, for React to fill. */
+export function cornerElement(): HTMLElement {
+  const place = document.createElement("div");
+  place.className = "maplibregl-ctrl map-button empty:hidden";
+  return place;
 }
 
 export function exampleElement(name: string, onClick: () => void): HTMLElement {

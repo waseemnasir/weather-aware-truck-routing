@@ -8,8 +8,27 @@
   font-display: swap;
 }
 
+/* Until Overpass has loaded, Arial takes its place: just as wide, and here as high too, so
+   that nothing moves when they change over. */
+@font-face {
+  font-family: "Overpass Understudy";
+  src: local("Arial");
+  font-weight: 100 500;
+  ascent-override: 88.3%;
+  descent-override: 38.3%;
+  line-gap-override: 0%;
+}
+@font-face {
+  font-family: "Overpass Understudy";
+  src: local("Arial Bold");
+  font-weight: 600 900;
+  ascent-override: 88.3%;
+  descent-override: 38.3%;
+  line-gap-override: 0%;
+}
+
 @theme {
-  --font-sans: "Overpass", ui-sans-serif, system-ui, sans-serif;
+  --font-sans: "Overpass", "Overpass Understudy", ui-sans-serif, system-ui, sans-serif;
 
   --color-ink: #12201b;
   --color-muted: #56625d;
@@ -80,6 +99,23 @@
   }
 }
 
+/* Phones whose browser bars leave little of the page, and small windows. */
+@custom-variant short {
+  @media (height < 40rem) {
+    @slot;
+  }
+}
+
+/* A map with little room beside the panels. In windows held sideways the panel takes half. */
+@custom-variant small-map {
+  @container (width < 40rem) or (height < 26rem) {
+    @slot;
+  }
+  @media (40rem <= width < 66rem) and (orientation: landscape) {
+    @slot;
+  }
+}
+
 @layer base {
   html {
     @apply bg-paper font-sans text-ink antialiased;
@@ -138,6 +174,7 @@
     position: relative;
     height: 4px;
     overflow: hidden;
+    mask-image: linear-gradient(90deg, #000 calc(100% - 14px), transparent); /* no cut-off dash */
   }
 
   .lane::before {
@@ -408,6 +445,35 @@
 .pin-destination circle {
   fill: #fff;
   stroke: none;
+  transform-box: fill-box;
+  transform-origin: center;
+  transition: transform 400ms var(--ease-spring);
+}
+
+.pin-check {
+  fill: none;
+  stroke: var(--color-sign);
+  stroke-width: 2.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-dasharray: 12;
+  stroke-dashoffset: 12;
+  opacity: 0;
+  transition:
+    stroke-dashoffset 350ms 150ms ease-out,
+    opacity 0s 150ms;
+}
+
+/* The truck has arrived: it drives into the pin, which ticks it off. */
+:has(> [data-arrived="true"]) > .maplibregl-marker > .pin-destination {
+  circle {
+    transform: scale(1.75);
+  }
+
+  .pin-check {
+    stroke-dashoffset: 0;
+    opacity: 1;
+  }
 }
 
 .route-label,
@@ -418,8 +484,60 @@
 }
 
 .route-label {
-  @apply gap-1.5 py-1 pr-3 pl-1 text-sm;
-  animation: pop 600ms var(--ease-spring) var(--wait, 0s) both;
+  @apply relative gap-1.5 py-1 pr-3 pl-1 text-sm;
+  transform-origin: var(--road);
+  animation: pop 500ms var(--ease-spring) both;
+}
+
+/* The tail, half hidden under the label, points at its road. */
+.route-label::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  width: 13px;
+  height: 13px;
+  border-radius: 0 0 3px;
+  background: inherit;
+}
+
+[data-side="right"] > .route-label {
+  --road: 0% 50%;
+
+  &::before {
+    top: calc(50% - 6.5px);
+    left: -4.5px;
+    rotate: 135deg;
+  }
+}
+
+[data-side="left"] > .route-label {
+  --road: 100% 50%;
+
+  &::before {
+    top: calc(50% - 6.5px);
+    right: -4.5px;
+    rotate: -45deg;
+  }
+}
+
+[data-side="top"] > .route-label {
+  --road: 50% 100%;
+
+  &::before {
+    bottom: -4.5px;
+    left: calc(50% - 6.5px);
+    rotate: 45deg;
+  }
+}
+
+[data-side="bottom"] > .route-label {
+  --road: 50% 0%;
+
+  &::before {
+    top: -4.5px;
+    left: calc(50% - 6.5px);
+    rotate: -135deg;
+  }
 }
 
 .route-label > b {
@@ -435,21 +553,21 @@
   @apply bg-paper;
 }
 
-/* A small map has no room for more than the time, nor for zoom buttons: phones pinch. */
-@container (width < 40rem) or (height < 26rem) {
-  .maplibregl-ctrl-group {
-    display: none;
+/* A small map has room for the time only. */
+.route-label {
+  @variant small-map {
+    @apply gap-1 py-0.75 pr-2.5 pl-0.75 text-[13px];
   }
+}
 
-  .route-label {
-    @apply gap-1 pr-2.5 text-[13px];
-  }
-
-  .route-label > b {
+.route-label > b {
+  @variant small-map {
     @apply size-5;
   }
+}
 
-  .route-label > span {
+.route-label > span {
+  @variant small-map {
     display: none;
   }
 }
@@ -476,8 +594,22 @@
 
 .truck {
   position: relative;
-  width: 18px;
-  animation: pop 600ms var(--ease-spring) var(--wait, 0s) both;
+  width: 1em;
+  font-size: 18px;
+  animation: pop 600ms var(--ease-spring) both;
+  transition:
+    opacity 300ms,
+    scale 300ms;
+
+  @variant small-map {
+    font-size: 15px;
+  }
+}
+
+[data-arrived="true"] > .truck {
+  animation: none;
+  opacity: 0;
+  scale: 0.3;
 }
 
 .maplibregl-marker:has(> .truck) {
@@ -496,9 +628,9 @@
   position: absolute;
   top: 50%;
   left: 50%;
-  width: 60px;
-  height: 60px;
-  margin: -30px;
+  width: 3.4em;
+  height: 3.4em;
+  margin: -1.7em;
   border-radius: 50%;
   background: var(--risk);
   opacity: 0.25; /* the ripple at rest, for drivers who asked for less motion */
@@ -553,12 +685,30 @@
   @apply mt-1.5;
 }
 
-.maplibregl-ctrl-group {
-  @apply overflow-hidden rounded-2xl shadow-float;
-}
-
+/* The map's buttons stand in one column, wide enough for thumbs. */
 .maplibregl-ctrl-top-right {
   @apply top-1 right-1;
+}
+
+.maplibregl-ctrl-group {
+  @apply overflow-hidden rounded-2xl shadow-float;
+
+  button {
+    @apply size-9;
+  }
+
+  /* Phones pinch, and need the room. */
+  @container (width < 40rem) or (height < 26rem) {
+    display: none;
+  }
+}
+
+.map-button {
+  @apply size-9 rounded-2xl bg-white shadow-float transition active:scale-92;
+}
+
+.maplibregl-ctrl-top-right .maplibregl-ctrl-attrib {
+  margin-right: 16px;
 }
 
 .maplibregl-ctrl-attrib {

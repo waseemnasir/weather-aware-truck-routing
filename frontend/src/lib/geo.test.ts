@@ -1,13 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Checkpoint, RoutePlan } from "../api/types";
-import {
-  arcBetween,
-  distanceKm,
-  heading,
-  labelPositions,
-  planBounds,
-  routeCoordinates,
-} from "./geo";
+import { arcBetween, distanceKm, evenlyAlong, heading, planBounds, routeCoordinates } from "./geo";
 
 function checkpoint(index: number, lon: number, lat: number): Checkpoint {
   return {
@@ -111,53 +104,16 @@ describe("planBounds", () => {
   });
 });
 
-describe("labelPositions", () => {
-  const small: [number, number] = [0.0001, 0.0001];
-
-  it("puts a label where its route is farthest from the others", () => {
-    const shared = route("A", [
+describe("evenlyAlong", () => {
+  it("walks a line in equal steps, whatever its own points are", () => {
+    const line: [number, number][] = [
       [0, 0],
       [1, 0],
-      [2, 0],
-      [3, 0],
-      [4, 0],
-    ]);
-    const detour = route("B", [
-      [0, 0],
-      [1, 0.1],
-      [2, 1],
-      [3, 0.1],
-      [4, 0],
-    ]);
-    expect(labelPositions([detour, shared], [small, small])[0]).toEqual([2, 1]);
-  });
-
-  it("moves a label that would cover another one", () => {
-    const line = (id: string, lat: number) =>
-      route(
-        id,
-        [0, 1, 2, 3, 4, 5, 6].map((lon) => [lon, lon === 3 ? 2 * lat : lat]),
-      );
-    const routes = [line("A", 0.1), line("B", -0.1)];
-    expect(labelPositions(routes, [small, small])).toEqual([
-      [3, 0.2],
-      [3, -0.2],
-    ]);
-    const [width, height] = [1.5 / 360, 1 / 360]; // one and a half degrees by one
-    const [first, second] = labelPositions(routes, [
-      [width, height],
-      [width, height],
-    ]);
-    expect(first).toEqual([3, 0.2]);
-    expect(Math.abs(second![0] - 3)).toBe(2);
-  });
-
-  it("uses the middle when the route is alone", () => {
-    const only = route("A", [
-      [0, 0],
       [1, 0],
-      [2, 0],
-    ]);
-    expect(labelPositions([only], [small])).toEqual([[1, 0]]);
+      [4, 0],
+    ];
+    const walked = evenlyAlong(line, 5);
+    expect(walked.map(([lon]) => Math.round(lon * 1000) / 1000)).toEqual([0, 1, 2, 3, 4]);
+    expect(walked[4]).toEqual([4, 0]);
   });
 });

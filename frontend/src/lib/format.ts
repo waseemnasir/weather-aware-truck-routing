@@ -6,12 +6,17 @@ export function formatDuration(seconds: number): string {
   return hours ? `${hours}h ${String(rest).padStart(2, "0")}m` : `${rest} min`;
 }
 
+/** To a whole number, with its thousands grouped. */
+export function formatCount(value: number): string {
+  return Math.round(value).toLocaleString("en-US");
+}
+
 export function formatMiles(miles: number): string {
-  return `${Math.round(miles).toLocaleString("en-US")} mi`;
+  return miles > 0 && miles < 0.5 ? "<1 mi" : `${formatCount(miles)} mi`;
 }
 
 export function formatPounds(pounds: number): string {
-  return `${pounds.toLocaleString("en-US")} lb`;
+  return `${formatCount(pounds)} lb`;
 }
 
 // Building an Intl formatter is slow and using one is fast, and tables show hundreds of times.
@@ -37,4 +42,9 @@ export function formatClock(iso: string, zone?: string | null): string {
   // Browsers write "Tue, 2:40\u202fPM"; drop the comma and use an ordinary space.
   const text = clockIn(zone ?? "UTC").format(new Date(iso));
   return text.replace(",", "").replace(/\u202f/g, " ");
+}
+
+/** The town in the name of a place: "Orange" in "Lahore Road, Orange, VA". */
+export function townOf(label: string): string {
+  return label.split(", ").at(-2) ?? label;
 }

@@ -6,7 +6,7 @@ import type { Checkpoint, HeatmapMetric, PlanRequest, RoutePlan } from "../api/t
 import { RiskDot, RiskLegend } from "../components/RiskBits";
 import { SegmentedControl } from "../components/SegmentedControl";
 import { useZoom } from "../hooks/useZoom";
-import { formatClock, formatDuration } from "../lib/format";
+import { formatClock, formatCount, formatDuration } from "../lib/format";
 import { kmPerPixel } from "../lib/geo";
 import { animate } from "../lib/motion";
 import { truckProgress } from "../lib/progress";
@@ -25,7 +25,7 @@ const HOUR_MS = 3_600_000;
 const PLAY_HOURS_PER_SECOND = 2;
 const GLIDE_MS = 700;
 const BLEND_MS = 450;
-const TRUCK_PX = 43; // its length on the map, see .truck in index.css
+const TRUCK_PX = 43; // its length on a large map, see .truck in index.css
 
 const LAYERS: { value: HeatmapMetric | "off"; label: string }[] = [
   { value: "overall", label: "All" },
@@ -143,6 +143,10 @@ export function ForecastPanel({
   useEffect(() => {
     marker.getElement().style.setProperty("--risk", level ? RISK_COLOR[level] : "transparent");
   }, [marker, level]);
+  const arrived = truck !== null && !truck.checkpoint;
+  useEffect(() => {
+    marker.getElement().setAttribute("data-arrived", String(arrived));
+  }, [marker, arrived]);
   useEffect(() => () => void marker.remove(), [marker]);
 
   const zone = route.checkpoints[0]?.timezone;
@@ -156,28 +160,27 @@ export function ForecastPanel({
   return (
     <section
       aria-label="48-hour weather forecast"
-      className="z-1 col-start-1 row-start-2 animate-rise bg-white px-4 pt-3 pb-7 shadow-float beside:col-start-2 beside:mx-3 beside:mb-3 beside:rounded-3xl beside:px-5 beside:pb-3.5"
+      className="@container z-1 col-start-1 row-start-2 animate-rise bg-white px-4 pt-3 pb-7 shadow-float beside:col-start-2 beside:mx-3 beside:mb-3 beside:rounded-3xl beside:px-5 beside:pb-3.5"
     >
-      <div className="flex items-center gap-3">
-        <div className="tabular-nums">
-          <p className="text-[17px] leading-tight font-bold whitespace-nowrap">{clockAt(hour)}</p>
-          <p className="text-[13px] leading-tight whitespace-nowrap text-muted">{elapsed}</p>
-        </div>
-        {truck && (
-          <div className="ml-auto min-w-0 text-right">
-            <p className="truncate text-[13px] leading-tight text-muted tabular-nums">
-              {truck.checkpoint
-                ? `Truck at mile ${Math.round(truck.mile)} of ${Math.round(route.distance_miles)}`
-                : `Route ${route.id}`}
-            </p>
-            <p className="flex items-center justify-end gap-1.5 text-sm font-semibold">
-              {level && <RiskDot level={level} />}
-              <span className="truncate">
-                {truck.checkpoint ? weatherAt(truck.checkpoint) : "The truck has arrived"}
-              </span>
-            </p>
-          </div>
-        )}
+      {/* In a narrow panel the weather takes the whole second row. */}
+      <div className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-3 text-[13px] leading-tight whitespace-nowrap text-muted tabular-nums">
+        <p className="text-[17px] font-bold text-ink">{clockAt(hour)}</p>
+        <p className="truncate text-right first-letter:uppercase">
+          {truck?.checkpoint && (
+            <>
+              <span className="@max-[22rem]:hidden">Truck at </span>
+              mile {formatCount(truck.mile)} of {formatCount(route.distance_miles)}
+            </>
+          )}
+          {arrived && `Route ${route.id}`}
+        </p>
+        <p className="@max-[22rem]:hidden">{elapsed}</p>
+        <p className="flex items-center justify-end gap-1.5 text-sm font-semibold text-ink @max-[22rem]:col-span-2 @max-[22rem]:justify-start">
+          {level && <RiskDot level={level} />}
+          <span className="truncate">
+            {truck?.checkpoint ? weatherAt(truck.checkpoint) : arrived && "Truck arrived"}
+          </span>
+        </p>
       </div>
 
       <div className="mt-1 flex items-end gap-2">
@@ -219,7 +222,10 @@ export function ForecastPanel({
             </button>
           </p>
         ) : forecast.data ? (
-          <RiskLegend />
+          // Where it would cost the map a line of its height, the routes below explain the colours.
+          <div className="short:@max-[36rem]:hidden">
+            <RiskLegend />
+          </div>
         ) : (
           <p className="animate-pulse text-[13px] text-muted">
             {isWaiting(forecast)

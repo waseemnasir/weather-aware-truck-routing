@@ -1,4 +1,5 @@
 import type { Plan, RoutePlan } from "../api/types";
+import { interpolate } from "./interpolate";
 
 export type Position = [number, number]; // [lon, lat]
 export type Bounds = [southWest: Position, northEast: Position];
@@ -80,61 +81,18 @@ export function planBounds(plan: Pick<Plan, "routes">): Bounds | null {
   return boundsOf(plan.routes.flatMap(routeCoordinates));
 }
 
-/**
- * Where to pin the routes' labels. `sizes` are theirs, in Mercator units like the map.
- *
- * A label goes where its route lies farthest from the others. If it would cover an
- * earlier label there, it moves to the best place where it does not.
- */
-export function labelPositions(
-  routes: RoutePlan[],
-  sizes: [width: number, height: number][],
-): (Position | null)[] {
-  const placed: { x: number; y: number; width: number; height: number }[] = [];
-  return routes.map((route, i) => {
-    const [width, height] = sizes[i]!;
-    let best: Position | null = null;
-    let bestRoom = 0; // 1 or more is clear of every label, less than 1 covers one
-    for (const spot of labelSpots(
-      route,
-      routes.filter((other) => other !== route),
-    )) {
-      const [x, y] = mercator(spot);
-      const room = Math.min(
-        ...placed.map((label) =>
-          Math.max(
-            (2 * Math.abs(x - label.x)) / (width + label.width),
-            (2 * Math.abs(y - label.y)) / (height + label.height),
-          ),
-        ),
-      );
-      if (room > bestRoom || !best) [best, bestRoom] = [spot, room];
-      if (room >= 1) break;
-    }
-    if (best) {
-      const [x, y] = mercator(best);
-      placed.push({ x, y, width, height });
-    }
-    return best;
+/** `count` places at equal steps along a line, equal as the map draws them. */
+export function evenlyAlong(line: Position[], count: number): Position[] {
+  const points = line.map(mercator);
+  const along = [0];
+  for (let i = 1; i < points.length; i++) {
+    const [[x1, y1], [x2, y2]] = [points[i - 1]!, points[i]!];
+    along.push(along[i - 1]! + Math.hypot(x2 - x1, y2 - y1));
+  }
+  const lons = line.map(([lon]) => lon);
+  const lats = line.map(([, lat]) => lat);
+  return Array.from({ length: count }, (_, i) => {
+    const at = (i / (count - 1)) * along[along.length - 1]!;
+    return [interpolate(along, lons, at), interpolate(along, lats, at)];
   });
-}
-
-/** Checkpoints in the middle half of a route, those farthest from the other routes first. */
-function labelSpots(route: RoutePlan, others: RoutePlan[]): Position[] {
-  const at = ({ checkpoints }: RoutePlan) => checkpoints.map((c): Position => [c.lon, c.lat]);
-  const points = at(route);
-  const elsewhere = others.flatMap(at).map(mercator);
-  if (elsewhere.length === 0) return points.slice(Math.floor(points.length / 2));
-  return points
-    .slice(Math.floor(points.length * 0.25), Math.ceil(points.length * 0.75) + 1)
-    .map((point) => {
-      const [x, y] = mercator(point);
-      let gap = Infinity; // squared: long trips have half a million pairs to go through
-      for (const [otherX, otherY] of elsewhere) {
-        gap = Math.min(gap, (x - otherX) ** 2 + (y - otherY) ** 2);
-      }
-      return { point, gap };
-    })
-    .sort((a, b) => b.gap - a.gap)
-    .map(({ point }) => point);
 }
