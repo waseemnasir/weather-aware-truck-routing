@@ -1,4 +1,4 @@
-import { Suspense, lazy, useEffect, useState } from "react";
+import { Suspense, lazy, useEffect, useRef, useState } from "react";
 import { wakeServer } from "./api/client";
 import { usePlan, usePreparePlan } from "./api/queries";
 import type { CheckpointRef, PlanRequest } from "./api/types";
@@ -34,6 +34,20 @@ export function App() {
 
   useEffect(wakeServer, []);
 
+  // The answer appears below the form, out of sight on a laptop or a phone: bring it up.
+  // Changing the sampling of a plan leaves the panel where it is.
+  const current = planQuery.isSuccess && !planQuery.isPlaceholderData;
+  const answeredAt = current ? planQuery.dataUpdatedAt : null;
+  const asked = useRef(false);
+  const answer = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (answeredAt === null || !asked.current || !answer.current) return;
+    asked.current = false;
+    if (answer.current.getBoundingClientRect().bottom > window.innerHeight) {
+      answer.current.scrollIntoView({ block: "start", behavior: "smooth" });
+    }
+  }, [answeredAt]);
+
   // The recommended route is shown until the driver picks another one.
   const selectedRouteId =
     plan && chosenRouteId && plan.routes.some((route) => route.id === chosenRouteId)
@@ -50,6 +64,7 @@ export function App() {
       setFocused(null);
     }
     setLabels(nextLabels);
+    asked.current = true;
     // The same trip again (after an error, say) has to be asked for explicitly.
     if (JSON.stringify(next) === JSON.stringify(request)) void planQuery.refetch();
     else setRequest(next);
@@ -58,6 +73,7 @@ export function App() {
   /** Same trip, same departure, other sampling: the server reuses the routes it found. */
   function resample(intervalMiles: number) {
     if (!request) return;
+    asked.current = false;
     const departure = refreshDeparture(request.departure);
     setRequest({ ...request, departure, interval_miles: intervalMiles });
     setFocused(null);
@@ -72,16 +88,16 @@ export function App() {
   const departureZone = plan?.routes[0]?.checkpoints[0]?.timezone;
 
   return (
-    <div className="flex h-dvh flex-col-reverse bg-slate-50 text-slate-900 lg:flex-row">
-      <aside className="flex h-[55dvh] w-full shrink-0 flex-col overflow-y-auto border-slate-200 bg-white lg:h-full lg:w-[440px] lg:border-r">
-        <header className="border-b border-slate-100 px-5 py-3">
+    <div className="flex h-dvh flex-col-reverse bg-slate-50 text-slate-900 beside:flex-row">
+      <aside className="flex min-h-0 flex-1 flex-col overflow-y-auto border-slate-200 bg-white beside:w-[min(440px,50%)] beside:flex-none beside:border-r">
+        <header className="border-b border-slate-100 px-4 py-3 sm:px-5">
           <h1 className="text-lg font-semibold tracking-tight">Weather-Aware Truck Routing</h1>
           <p className="text-xs text-slate-500">
             Three truck routes, compared by the weather at the truck's ETA.
           </p>
         </header>
 
-        <div className="space-y-4 px-5 py-3">
+        <div className="space-y-4 px-4 py-3 sm:px-5">
           <TripForm
             busy={planQuery.isFetching}
             onPlan={handlePlan}
@@ -105,34 +121,36 @@ export function App() {
             <div
               className={`space-y-4 transition-opacity ${planQuery.isPlaceholderData ? "opacity-60" : ""}`}
             >
-              <p className="text-xs text-slate-500">
-                {labels ? `${labels.origin} → ${labels.destination}` : "Your trip"} · leaving{" "}
-                {formatClock(plan.departure, departureZone)} · {formatPounds(plan.load_lb)} ·
-                weather every {plan.interval_miles} mi
-              </p>
+              <div ref={answer} className="scroll-mt-3 space-y-4">
+                <p className="text-xs text-slate-500">
+                  {labels ? `${labels.origin} → ${labels.destination}` : "Your trip"} · leaving{" "}
+                  {formatClock(plan.departure, departureZone)} · {formatPounds(plan.load_lb)} ·
+                  weather every {plan.interval_miles} mi
+                </p>
 
-              {plan.warnings.map((warning) => (
-                <div
-                  key={warning}
-                  role="status"
-                  className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900"
-                >
-                  {warning}
-                </div>
-              ))}
-
-              <Recommendation plan={plan} />
-
-              <section aria-label="Routes" className="space-y-2">
-                {routesInRankOrder.map((route) => (
-                  <RouteCard
-                    key={route.id}
-                    route={route}
-                    selected={route.id === selectedRouteId}
-                    onSelect={() => selectRoute(route.id)}
-                  />
+                {plan.warnings.map((warning) => (
+                  <div
+                    key={warning}
+                    role="status"
+                    className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900"
+                  >
+                    {warning}
+                  </div>
                 ))}
-              </section>
+
+                <Recommendation plan={plan} />
+
+                <section aria-label="Routes" className="space-y-2">
+                  {routesInRankOrder.map((route) => (
+                    <RouteCard
+                      key={route.id}
+                      route={route}
+                      selected={route.id === selectedRouteId}
+                      onSelect={() => selectRoute(route.id)}
+                    />
+                  ))}
+                </section>
+              </div>
 
               {selectedRoute && (
                 <section aria-label={`Route ${selectedRoute.id} checkpoints`}>
@@ -151,19 +169,21 @@ export function App() {
           )}
         </div>
 
-        <footer className="mt-auto border-t border-slate-100 px-5 py-3 text-[11px] text-slate-400">
+        <footer className="mt-auto border-t border-slate-100 px-4 py-3 text-[11px] sm:px-5 text-slate-400">
           Routing © TomTom · Weather © Open-Meteo (CC BY 4.0) · Map © OpenFreeMap, OpenStreetMap
           contributors
         </footer>
       </aside>
 
-      <main className="relative min-h-0 flex-1">
+      <main
+        className={`relative flex min-w-0 shrink-0 flex-col ${plan ? "h-[60dvh]" : "h-[45dvh]"} beside:h-full beside:flex-1`}
+      >
         <MapBoundary>
           <Suspense fallback={null}>
             <TripMap
               request={request}
               plan={plan}
-              current={planQuery.isSuccess && !planQuery.isPlaceholderData}
+              current={current}
               selectedRouteId={selectedRouteId}
               highlighted={highlighted}
               focused={focused}
@@ -177,7 +197,7 @@ export function App() {
         </MapBoundary>
         {planQuery.isFetching && <PlanningNotice />}
         {!plan && !planQuery.isFetching && (
-          <div className="pointer-events-none absolute inset-x-0 top-6 mx-auto w-fit rounded-full bg-white/90 px-4 py-1.5 text-sm text-slate-600 shadow">
+          <div className="pointer-events-none absolute top-4 left-1/2 w-max max-w-[70%] -translate-x-1/2 rounded-2xl bg-white/90 px-4 py-1.5 text-center text-sm text-slate-600 shadow">
             Pick an origin and a destination to compare three truck routes.
           </div>
         )}

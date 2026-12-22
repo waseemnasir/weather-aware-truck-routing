@@ -52,10 +52,10 @@ export function RiskBar({ risk }: { risk: RoutePlan["risk"] }) {
 /** What the colours of the routes, checkpoints and heatmap mean. */
 export function RiskLegend() {
   return (
-    <ul aria-label="Risk colours" className="hidden flex-wrap items-center gap-x-3 sm:flex">
+    <ul aria-label="Risk colours" className="flex flex-wrap items-center gap-x-3">
       {RISK_LEVELS.map((level) => (
-        <li key={level} className="flex items-center gap-1.5">
-          <span className="h-2 w-4 rounded-full" style={{ backgroundColor: RISK_COLOR[level] }} />
+        <li key={level} className="flex items-center gap-1">
+          <span className="size-2 rounded-full" style={{ backgroundColor: RISK_COLOR[level] }} />
           {RISK_LABEL[level]}
         </li>
       ))}

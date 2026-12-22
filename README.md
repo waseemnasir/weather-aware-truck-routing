@@ -9,13 +9,14 @@ truck gets there**, and recommends one with its reasons.
 
 ![Dallas to Nashville on 22 December 2026, nine hours after departure](docs/screenshot.jpg)
 
-_Dallas to Nashville on 22 December 2026. The two faster routes run into thunderstorms
-(25 Severe miles each), so the app recommends the longer one through Missouri._
+_Dallas to Nashville with 45,000 lb on 22 December 2026. The fastest route crosses 25 miles
+of High risk, so the app recommends Route B: two and a half hours longer, with no High or
+Severe miles and the lowest average risk._
 
 - Three truck routes from TomTom, drawn with their risk along the way.
 - Weather every 10, 25 or 50 miles at the truck's ETA, classified by the brief's
   wind, rain, snow and load rules.
-- A recommendation that says why, e.g. _"vs Route A: 25 fewer Severe miles (0 vs 25)"_.
+- A recommendation that says why, e.g. _"vs Route A: 25 fewer High-risk miles (0 vs 25)"_.
 - A weather heatmap along the corridor with a 0–48 hour slider that also shows
   where the truck will be at that hour.
 

@@ -39,9 +39,9 @@ const CHECKPOINT_LAYERS = [LAYERS.checkpoints, LAYERS.otherCheckpoints];
 function showWholeTrip(map: MapLibreMap, plan: Plan): void {
   const bounds = planBounds(plan);
   if (!bounds) return;
-  // Leave room for the forecast panel along the bottom, less of it on small screens.
-  const bottom = Math.min(230, map.getContainer().clientHeight * 0.4);
-  const padding = { top: 56, bottom, left: 56, right: 56 };
+  map.resize(); // the forecast panel may just have taken some of the map's height
+  const { clientWidth, clientHeight } = map.getContainer();
+  const padding = Math.min(56, 0.14 * Math.min(clientWidth, clientHeight));
   map.fitBounds(bounds, { padding, maxZoom: 9, duration: 700 });
 }
 
@@ -158,11 +158,16 @@ export function MapView({
     };
   }, []);
 
-  // New plan: redraw everything and frame the trip.
+  // New plan: redraw everything. Frame the trip too, unless its routes are on screen already
+  // and the driver only changed the load or the sampling.
+  const framed = useRef("");
   useEffect(() => {
     if (!map) return;
     setPlanData(map, plan);
-    if (plan) showWholeTrip(map, plan);
+    if (!plan) return;
+    const bounds = JSON.stringify(planBounds(plan));
+    if (bounds !== framed.current) showWholeTrip(map, plan);
+    framed.current = bounds;
   }, [map, plan]);
 
   // The selected route is drawn on top, in risk colours.
@@ -235,11 +240,9 @@ export function MapView({
     }
   }, [map, focused]);
 
-  // MapLibre's own (unlayered) CSS makes the container position: relative, which beats
-  // Tailwind's layered utilities, so size it with height and width instead of inset.
   return (
     <>
-      <div ref={container} className="h-full w-full" aria-label="Route map" role="region" />
+      <div ref={container} className="min-h-0 flex-1" aria-label="Route map" role="region" />
       {map && plan && (
         <button
           type="button"

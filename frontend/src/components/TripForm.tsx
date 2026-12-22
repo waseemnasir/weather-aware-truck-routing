@@ -164,7 +164,7 @@ export function TripForm({ busy, onPlan, onResample, onPrepare }: TripFormProps)
         )}
       </div>
 
-      <div className="grid grid-cols-[1.4fr_1fr] gap-3">
+      <div className="grid gap-3 min-[360px]:grid-cols-[1.4fr_1fr]">
         <div>
           <div className="mb-1 flex items-baseline justify-between">
             <label htmlFor="departure" className={LABEL}>

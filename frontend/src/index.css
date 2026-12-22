@@ -5,6 +5,13 @@
     ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
 }
 
+/* The panel sits beside the map on wide screens and on phones held sideways, else below it. */
+@custom-variant beside {
+  @media (width >= 64rem), (width >= 40rem) and (orientation: landscape) {
+    @slot;
+  }
+}
+
 /* Map popups and route labels are plain DOM inside MapLibre, so they are styled here. */
 
 .maplibregl-popup-content {

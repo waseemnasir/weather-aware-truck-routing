@@ -38,7 +38,7 @@ export const CheckpointTable = memo(function CheckpointTable({
     sharedZone && first
       ? `ETA (${zoneAbbreviation(sharedZone, DateTime.fromISO(first.eta))})`
       : "ETA (local)";
-  const cell = "px-1.5 py-1.5";
+  const cell = "px-1 py-1.5 sm:px-1.5";
 
   return (
     <div

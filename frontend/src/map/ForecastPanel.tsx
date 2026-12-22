@@ -109,7 +109,7 @@ export function ForecastPanel({
   return (
     <section
       aria-label="48-hour weather forecast"
-      className="absolute inset-x-3 bottom-9 mx-auto max-w-2xl rounded-xl bg-white/95 px-3 py-2.5 text-slate-700 shadow-lg backdrop-blur-sm"
+      className="shrink-0 border-t border-slate-200 bg-white px-3 py-2.5 text-slate-700 sm:px-4"
     >
       <div className="flex items-center gap-3">
         <button
