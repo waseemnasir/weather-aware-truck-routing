@@ -19,7 +19,7 @@ from planner.api.serializers import PlanRequestSerializer, PointSerializer
 from planner.domain.geo import LatLon
 from planner.services import providers
 from planner.services.heatmap import build_heatmap
-from planner.services.openmeteo import WeatherError, WeatherRefused
+from planner.services.openmeteo import WeatherError, WeatherUnavailable
 from planner.services.planning import Trip, Weather, plan_trip
 from planner.services.relay import RelayedWeather
 from planner.services.tomtom import NoRouteFound, RoutingError
@@ -39,7 +39,7 @@ class WeatherNeeded(APIException):
     status_code = 503
     default_code = "weather_needed"
 
-    def __init__(self, exc: WeatherRefused) -> None:
+    def __init__(self, exc: WeatherUnavailable) -> None:
         super().__init__({"detail": str(exc), "weather_urls": list(exc.urls)})
 
 
@@ -56,7 +56,7 @@ def provider_errors() -> Iterator[None]:
         yield
     except NoRouteFound as exc:
         raise NoRoute(str(exc)) from exc
-    except WeatherRefused as exc:
+    except WeatherUnavailable as exc:
         raise WeatherNeeded(exc) from exc
     except (RoutingError, WeatherError) as exc:
         raise ProviderUnavailable(str(exc)) from exc

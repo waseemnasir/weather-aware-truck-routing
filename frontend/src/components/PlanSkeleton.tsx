@@ -1,22 +1,20 @@
-import { useEffect, useState } from "react";
+import { useLasting } from "../hooks/useLasting";
 
 const LONG_WAIT_MS = 4000;
 
-/** Holds the place of the sign and the three routes while a plan loads. */
-export function PlanSkeleton({ waiting }: { waiting: boolean }) {
-  const [slow, setSlow] = useState(false);
-  useEffect(() => {
-    const timer = setTimeout(() => setSlow(true), LONG_WAIT_MS);
-    return () => clearTimeout(timer);
-  }, []);
+/**
+ * Holds the place of the sign and the three routes while a plan loads. `delay` says why it
+ * takes longer than usual, when that is known.
+ */
+export function PlanSkeleton({ delay }: { delay: string | null }) {
+  const slow = useLasting(delay === null, LONG_WAIT_MS);
   return (
     <div className="animate-rise">
       <p className="text-sm">
-        {waiting
-          ? "The weather service is busy. It answers again within a minute…"
-          : slow
+        {delay ??
+          (slow
             ? "Comparing long truck routes takes a few more seconds…"
-            : "Finding truck routes and the weather along them…"}
+            : "Finding truck routes and the weather along them…")}
       </p>
       <div aria-hidden className="mt-3 space-y-2.5">
         <div className="skeleton h-48 rounded-2xl bg-sign/20" />

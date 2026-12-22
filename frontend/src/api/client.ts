@@ -32,7 +32,9 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
   try {
     response = await fetch(`${API_URL}${path}`, {
       ...init,
-      headers: { "Content-Type": "application/json", ...init.headers },
+      // Only with a body: any such header costs an extra request, which asks the API's site
+      // whether it accepts it (a CORS preflight).
+      headers: init.body ? { "Content-Type": "application/json" } : undefined,
     });
   } catch (error) {
     if (error instanceof DOMException && error.name === "AbortError") throw error;
@@ -46,11 +48,6 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
     });
   }
   return body as T;
-}
-
-/** Wakes a server that sleeps when idle, so it is ready by the time the form is filled in. */
-export function wakeServer(): void {
-  api("/api/health").catch(() => undefined);
 }
 
 function errorMessage(body: unknown, status: number): string {

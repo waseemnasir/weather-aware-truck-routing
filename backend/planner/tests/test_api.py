@@ -115,14 +115,14 @@ def test_no_route_is_a_422(client, fakes):
     assert "No truck route" in response.json()["detail"]
 
 
-def test_a_weather_outage_is_a_502(client, fakes, monkeypatch):
+def test_weather_that_makes_no_sense_is_a_502(client, fakes, monkeypatch):
     def broken(places, until):
-        raise WeatherError("Open-Meteo could not be reached (ReadTimeout)")
+        raise WeatherError("Open-Meteo changed its units")
 
     monkeypatch.setattr(fakes.weather, "hourly_forecasts", broken)
     response = post_plan(client, trip_body())
     assert response.status_code == 502
-    assert "could not be reached" in response.json()["detail"]
+    assert "changed its units" in response.json()["detail"]
 
 
 @pytest.fixture

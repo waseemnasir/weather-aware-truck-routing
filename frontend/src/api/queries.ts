@@ -10,12 +10,19 @@ import type { PixelMix } from "../lib/heatmap";
 import { mixInWorker } from "../lib/mixInWorker";
 import { ApiError, api } from "./client";
 import { askInstead, postTrip } from "./relay";
+import { whenUp } from "./server";
 import type { HeatmapData, Place, Plan, PlanRequest, TimezoneInfo } from "./types";
 
-/** Asks once more after trouble that may pass, and waits when it is known how long. */
+/**
+ * Asks once more after trouble that may pass, and waits when it is known how long. Not when
+ * neither the server nor this browser could get the weather: that has taken long enough.
+ */
 const patiently = {
   retry: (failures: number, error: Error) =>
-    error instanceof ApiError && error.mayPass && failures < (error.waitS ? 3 : 1),
+    error instanceof ApiError &&
+    error.mayPass &&
+    error.weatherUrls.length === 0 &&
+    failures < (error.waitS ? 3 : 1),
   retryDelay: (_: number, error: Error) => ((error instanceof ApiError && error.waitS) || 1) * 1000,
 };
 
@@ -30,10 +37,11 @@ export function usePlaceSuggestions(text: string, enabled: boolean) {
   const query = useDebouncedValue(text.trim(), 250);
   return useQuery<Place[]>({
     queryKey: ["geocode", query.toLowerCase()],
-    queryFn: ({ signal }) =>
+    queryFn: whenUp((signal) =>
       api<{ results: Place[] }>(`/api/geocode?q=${encodeURIComponent(query)}`, { signal }).then(
         (data) => data.results,
       ),
+    ),
     enabled: enabled && query.length >= 3,
     staleTime: Infinity,
     placeholderData: keepPreviousData,
@@ -44,13 +52,14 @@ export function usePlaceSuggestions(text: string, enabled: boolean) {
 export function useTimezone(place: Place | null) {
   return useQuery<TimezoneInfo>({
     queryKey: ["timezone", place?.lat, place?.lon],
-    queryFn: ({ signal }) =>
+    queryFn: whenUp((signal) =>
       api<TimezoneInfo>(`/api/timezone?lat=${place?.lat}&lon=${place?.lon}`, { signal }).catch(
         async (error: unknown) => {
           const [answer] = await askInstead(error, signal);
           return answer!.body as TimezoneInfo; // Open-Meteo names the zone in the same field
         },
       ),
+    ),
     enabled: place !== null,
     staleTime: 60 * 60 * 1000,
     ...patiently,
@@ -60,7 +69,7 @@ export function useTimezone(place: Place | null) {
 function planOptions(request: PlanRequest | null) {
   return queryOptions<Plan>({
     queryKey: ["plan", request],
-    queryFn: ({ signal }) => postTrip<Plan>("/api/plan", request!, signal),
+    queryFn: whenUp((signal) => postTrip<Plan>("/api/plan", request!, signal)),
     staleTime: 5 * 60 * 1000,
     ...patiently,
   });
@@ -109,10 +118,10 @@ export interface Forecast {
 export function useHeatmap(request: PlanRequest, ready: boolean) {
   return useQuery<Forecast>({
     queryKey: ["heatmap", request],
-    queryFn: async ({ signal }) => {
+    queryFn: whenUp(async (signal) => {
       const data = await postTrip<HeatmapData>("/api/heatmap", request, signal);
       return { data, mix: await mixInWorker(data) };
-    },
+    }),
     enabled: ready,
     staleTime: 10 * 60 * 1000,
     placeholderData: keepPreviousData, // no gap while the sampling changes

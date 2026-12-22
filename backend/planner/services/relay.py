@@ -1,9 +1,9 @@
-"""Forecasts that a browser fetched because Open-Meteo refused this server.
+"""Forecasts that a browser fetched because Open-Meteo did not answer this server.
 
 Open-Meteo counts its free calls per IP address, and a free host shares its address with
 strangers, so the server can be refused before it has asked for anything. A browser has
-an address of its own. The API therefore answers with the requests it could not make (see
-`WeatherRefused`), the browser makes them, and sends its request again with the answers.
+an address of its own. The API therefore answers with the requests that failed (see
+`WeatherUnavailable`), the browser makes them, and sends its request again with the answers.
 
 The answers serve that one request. They never enter the shared cache, so nobody can feed
 made-up weather to other drivers.

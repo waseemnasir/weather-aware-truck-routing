@@ -38,11 +38,11 @@ COORD_DECIMALS = 2  # about 1 km; the forecast models themselves are 3-25 km gri
 
 
 class WeatherError(Exception):
-    """Open-Meteo could not be reached or refused the request; safe to show to users."""
+    """There is no forecast from Open-Meteo; the message is safe to show to users."""
 
 
-class WeatherRefused(WeatherError):
-    """This server's free calls are used up; `urls` would get what is still missing."""
+class WeatherUnavailable(WeatherError):
+    """Open-Meteo refuses this server, or does not answer it. `urls` would get the rest."""
 
     def __init__(self, reason: str, urls: Sequence[str]) -> None:
         super().__init__(reason)
@@ -65,7 +65,8 @@ class OpenMeteoClient:
         clock: Callable[[], datetime] | None = None,
     ) -> None:
         self._cache = cache if cache is not None else caches["default"]
-        self._sessions = sessions or ThreadLocalSessions()
+        # One more try and no third: each one counts as a free call, and the browser is next.
+        self._sessions = sessions or ThreadLocalSessions(retries=1)
         self._timeout_s = timeout_s
         self._pool = ThreadPoolExecutor(max_workers=max_workers, thread_name_prefix="open-meteo")
         self._clock = clock or (lambda: datetime.now(UTC))
@@ -113,14 +114,14 @@ class OpenMeteoClient:
             for i in range(0, len(places), PLACES_PER_REQUEST)
         ]
         found: dict[LatLon, HourlyForecast] = {}
-        refused: list[WeatherRefused] = []
+        failed: list[WeatherUnavailable] = []
         for job in jobs:
             try:
                 found.update(job.result())
-            except WeatherRefused as exc:
-                refused.append(exc)
-        if refused:
-            raise WeatherRefused(str(refused[0]), [url for exc in refused for url in exc.urls])
+            except WeatherUnavailable as exc:
+                failed.append(exc)
+        if failed:
+            raise WeatherUnavailable(str(failed[0]), [url for exc in failed for url in exc.urls])
         return found
 
     def _fetch_chunk(self, places: list[LatLon], forecast_hours: int) -> list[HourlyForecast]:
@@ -139,11 +140,11 @@ class OpenMeteoClient:
         try:
             response = self._sessions.get().get(url, timeout=self._timeout_s)
         except requests.RequestException as exc:
-            raise WeatherError(
-                f"Open-Meteo could not be reached ({exc.__class__.__name__})"
+            raise WeatherUnavailable(
+                f"Open-Meteo could not be reached ({exc.__class__.__name__})", [url]
             ) from exc
-        if response.status_code == 429:
-            raise WeatherRefused(f"Open-Meteo: {_reason(response)}", [url])
+        if response.status_code == 429 or response.status_code >= 500:
+            raise WeatherUnavailable(f"Open-Meteo: {_reason(response)}", [url])
         if response.status_code != 200:
             raise WeatherError(f"Open-Meteo error {response.status_code}: {_reason(response)}")
         return parse_answer(response.json(), len(places))

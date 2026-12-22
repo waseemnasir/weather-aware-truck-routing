@@ -1,4 +1,4 @@
-import { Building2, MapPin, Signpost, type LucideIcon } from "lucide-react";
+import { Building2, LoaderCircle, MapPin, Signpost, type LucideIcon } from "lucide-react";
 import { useId, useState, type KeyboardEvent } from "react";
 import { usePlaceSuggestions } from "../api/queries";
 import type { Place } from "../api/types";
@@ -36,6 +36,7 @@ export function PlaceInput({ label, value, onChange, placeholder, invalid }: Pla
   const suggestions = usePlaceSuggestions(text, typing);
   const options = typing ? (suggestions.data ?? []) : [];
   const expanded = options.length > 0;
+  const unknown = typing && suggestions.data?.length === 0;
 
   function choose(place: Place) {
     onChange(place);
@@ -93,8 +94,22 @@ export function PlaceInput({ label, value, onChange, placeholder, invalid }: Pla
         onKeyDown={onKeyDown}
         className="w-full bg-transparent pt-6 pb-2 text-base font-semibold outline-none placeholder:font-normal placeholder:text-muted/80"
       />
+      {typing && suggestions.isFetching && (
+        // Fades in late, so that quick answers do without it.
+        <span
+          aria-hidden
+          className="absolute right-0 bottom-3 bg-white pl-2 text-muted transition-opacity delay-300 duration-200 starting:opacity-0"
+        >
+          <LoaderCircle className="size-4 animate-spin" />
+        </span>
+      )}
       {typing && suggestions.isError && (
         <p className="pb-2 text-xs text-red-800">{suggestions.error.message}</p>
+      )}
+      {unknown && (
+        <p role="status" className="pb-2 text-xs text-muted">
+          No place found. Try a city, or a street with its city.
+        </p>
       )}
       <ul
         id={listId}

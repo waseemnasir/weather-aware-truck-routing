@@ -1,5 +1,5 @@
 /**
- * Weather from this browser, for a server that Open-Meteo refuses.
+ * Weather from this browser, for a server that Open-Meteo refuses or does not answer.
  *
  * Open-Meteo counts its free calls per IP address, and a free host shares its address with
  * strangers. A browser has an address of its own, so the server names the requests it could
@@ -15,6 +15,7 @@ interface WeatherAnswer {
 }
 
 const WORTH_WAITING_S = 60; // the limit per minute, not those per hour and per day
+const PATIENCE_MS = 15_000;
 
 /** Posts a trip to the API, with weather from this browser if the server asks for it. */
 export async function postTrip<T>(
@@ -31,12 +32,13 @@ export async function postTrip<T>(
   }
 }
 
-/** Makes the requests the server was refused. Throws `error` when it is about something else. */
+/** Makes the requests that failed on the server. Throws `error` when that does not help. */
 export async function askInstead(error: unknown, signal: AbortSignal): Promise<WeatherAnswer[]> {
   if (!(error instanceof ApiError) || error.weatherUrls.length === 0) throw error;
   return Promise.all(
     error.weatherUrls.map(async (url) => {
-      const response = await fetch(url, { signal }).catch(() => null);
+      const patience = AbortSignal.any([signal, AbortSignal.timeout(PATIENCE_MS)]);
+      const response = await fetch(url, { signal: patience }).catch(() => null);
       const body: unknown = await response?.json().catch(() => null);
       if (response?.ok && body) return { url, body };
       if (response?.status !== 429) throw error;

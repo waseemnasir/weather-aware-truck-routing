@@ -4,6 +4,7 @@ from datetime import UTC, datetime, timedelta
 from urllib.parse import parse_qs, urlparse
 
 import pytest
+import requests
 import responses
 from django.core.cache.backends.locmem import LocMemCache
 
@@ -12,7 +13,7 @@ from planner.services.openmeteo import (
     FORECAST_URL,
     OpenMeteoClient,
     WeatherError,
-    WeatherRefused,
+    WeatherUnavailable,
 )
 from planner.tests.fakes import open_meteo_item
 
@@ -105,10 +106,18 @@ def test_a_refusal_returns_at_once_with_what_a_browser_could_ask(mocked, weather
         headers={"Retry-After": "30"},
     )
 
-    with pytest.raises(WeatherRefused, match="Daily") as caught:
+    with pytest.raises(WeatherUnavailable, match="Daily") as caught:
         weather.hourly_forecasts([DALLAS], NOW + timedelta(hours=10))
 
     assert len(mocked.calls) == 1  # no second try, and no 30 seconds of sleep
+    assert caught.value.urls == (mocked.calls[0].request.url,)
+
+
+@pytest.mark.parametrize("trouble", [{"body": requests.ReadTimeout()}, {"status": 502}])
+def test_a_browser_can_also_ask_when_there_is_no_answer(mocked, weather, trouble):
+    mocked.add(responses.GET, FORECAST_URL, **trouble)
+    with pytest.raises(WeatherUnavailable) as caught:
+        weather.hourly_forecasts([DALLAS], NOW + timedelta(hours=10))
     assert caught.value.urls == (mocked.calls[0].request.url,)
 
 
@@ -124,7 +133,7 @@ def test_only_the_refused_part_is_asked_again(mocked, weather):
         return 200, {}, json.dumps([om_item()] * count)
 
     mocked.add_callback(responses.GET, FORECAST_URL, callback=answer)
-    with pytest.raises(WeatherRefused) as caught:
+    with pytest.raises(WeatherUnavailable) as caught:
         weather.hourly_forecasts(places, NOW + timedelta(hours=10))
     assert list(caught.value.urls) == refused
     calls = len(mocked.calls)

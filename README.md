@@ -54,9 +54,10 @@ flowchart LR
 3. **Weather and risk.** One batched forecast lookup covers every checkpoint of every
    route. Each checkpoint takes the worst of its wind, rain and snow levels. Open-Meteo counts
    its free calls [per IP address](https://github.com/open-meteo/open-meteo/discussions/853),
-   and free hosting shares one with strangers. So when the server is refused, it answers 503
-   with the exact requests it still needs; the browser makes them from its own address and
-   sends the answers along with the trip. The rules still run in one place, on the server.
+   and free hosting shares one with strangers. So when the server is refused, or gets no
+   answer in time, it answers 503 with the exact requests it still needs; the browser makes
+   them from its own address and sends the answers along with the trip. The rules still run
+   in one place, on the server.
 4. **Recommendation.** Each checkpoint speaks for the road halfway to its neighbours,
    so miles by risk level always add up to the route length. Routes are then ranked.
 5. **Heatmap.** An even grid of up to 200 points over the corridor plus every checkpoint,
@@ -125,8 +126,8 @@ client to fetch those forecasts and post the trip again with
 
 ## Performance
 
-- **Planning starts before the click.** Comparing truck routes takes TomTom 1.5 seconds for
-  500 miles and about 5 for 1,000. The app asks as soon as the form is complete, so the
+- **Planning starts before the click.** Comparing truck routes takes TomTom about 2 seconds
+  for 500 miles and 5 to 7 for 1,000. The app asks as soon as the form is complete, so the
   answer is usually there when the button is pressed.
 - **The slider never waits.** All 48 hours arrive in one answer, about 25 KB (gzip) for a
   typical trip. The browser blends points and hours itself. Which points a pixel mixes is
@@ -141,7 +142,7 @@ client to fetch those forecasts and post the trip again with
   demand.
 - **Caching.** Routes are kept for 10 minutes and forecasts for an hour, so changing the
   sampling interval costs no routing call. A stalled weather request is dropped after six
-  seconds and asked again.
+  seconds and asked once more, and then it is the browser's turn.
 
 ## Project layout
 
@@ -192,7 +193,8 @@ repository and paste the TomTom key when asked. If Render adds a suffix to a ser
 update the two `onrender.com` addresses in the file.
 
 A free API service sleeps after 15 idle minutes and takes about a minute to wake. The
-site pings it on load, and an uptime monitor calling `/api/health` keeps it awake.
+site wakes it on load, says so while it starts, and keeps it awake while the page is in
+sight. An uptime monitor that calls `/api/health` spares the first visitor the wait.
 
 ## Limits and next steps
 
