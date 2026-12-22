@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 
@@ -91,9 +92,12 @@ def why_better(best: RouteSummary, other: RouteSummary) -> str:
         if mine == theirs:
             continue
         if index < len(_MILE_CRITERIA):
-            criterion = _MILE_CRITERIA[index]
+            # In whole miles, like the app shows them, unless only the tenths differ.
+            whole = [math.floor(miles + 0.5) for miles in (mine, theirs)]
+            if whole[0] != whole[1]:
+                mine, theirs = whole
             return (
-                f"{_miles(theirs - mine)} fewer {criterion} miles "
+                f"{_miles(theirs - mine)} fewer {_MILE_CRITERIA[index]} miles "
                 f"({_miles(mine)} vs {_miles(theirs)})"
             )
         if index == len(_MILE_CRITERIA):

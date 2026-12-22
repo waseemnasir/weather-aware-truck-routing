@@ -66,9 +66,14 @@ def test_rounding_noise_does_not_outweigh_travel_time():
     [
         (summary(10, low=500), summary(8, low=455, severe=45), "45 fewer Severe miles (0 vs 45)"),
         (
-            summary(8, low=480, high=12.5),
-            summary(8, low=470, high=30),
-            "17.5 fewer High-risk miles (12.5 vs 30)",
+            summary(8, low=480, high=16.5),
+            summary(8, low=470, high=25),
+            "8 fewer High-risk miles (17 vs 25)",
+        ),
+        (
+            summary(8, low=480, high=16.5),
+            summary(8, low=480, high=16.9),
+            "0.4 fewer High-risk miles (16.5 vs 16.9)",
         ),
         (summary(9, low=490, moderate=10), summary(8, low=400, moderate=100), "lower average risk"),
         (summary(8, low=500), summary(9.5, low=500), "same risk, 1h 30m faster"),
