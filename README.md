@@ -136,6 +136,10 @@ client to fetch those forecasts and post the trip again with
   slider, and switching routes or layers, even from Seattle to Miami with 1,054 checkpoints.
   With the processor slowed down four times to stand in for a cheap phone, playing still runs
   close to 60 and dragging at 30.
+- **The map does not wait for its tiles.** The base map's style and a 13 KB outline of North
+  America come with the app, so coasts, state borders and the trip appear at once and the
+  detailed tiles fade in over them. Should the tile server be down, trips still work; the map
+  is then without place names and roads of its own.
 - **Nothing waits for the first plan.** Shaders are compiled while the page loads, and
   checkpoint rows out of sight are not laid out or painted.
 - **Small start.** The form needs about 120 KB of JavaScript (gzip); the map code loads on

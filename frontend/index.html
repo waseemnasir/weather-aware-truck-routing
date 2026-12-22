@@ -16,7 +16,8 @@
       href="/node_modules/@fontsource-variable/overpass/files/overpass-latin-wght-normal.woff2"
       crossorigin
     />
-    <link rel="preconnect" href="https://tiles.openfreemap.org" crossorigin />
+    <!-- Says where the map tiles are; the map asks for it as soon as it starts. -->
+    <link rel="preload" as="fetch" href="https://tiles.openfreemap.org/planet" crossorigin />
     <title>Weather-Aware Truck Routing</title>
   </head>
   <body>

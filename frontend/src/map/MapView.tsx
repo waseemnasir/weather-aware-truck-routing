@@ -23,11 +23,11 @@ import {
 } from "../lib/geo";
 import { checkpointFeatureId } from "../lib/mapData";
 import { animate } from "../lib/motion";
+import { BASEMAP, retireOutline } from "./basemap";
 import {
   CHECKPOINT_LAYERS,
   HIT_AREA,
   SOURCES,
-  STYLE_URL,
   addTripLayers,
   drawOtherRoutes,
   drawRoute,
@@ -71,15 +71,6 @@ const LABEL_GAP_PX = 6;
 const PIN_PX = 40; // the destination's pin stands this high above its place
 const FIRST_DRAWING_MS = 1600;
 const NEXT_DRAWING_MS = 750;
-
-/** Land and water in the app's own tones; skips layers the style no longer has. */
-const BASEMAP_TINTS: [layer: string, property: "background-color" | "fill-color", color: string][] =
-  [
-    ["background", "background-color", "#f2f4ee"],
-    ["water", "fill-color", "#c9dade"],
-    ["park", "fill-color", "#e4ebdf"],
-    ["landcover_wood", "fill-color", "#dfe7da"],
-  ];
 
 const positionOf = (place: Place): Position => [place.lon, place.lat];
 
@@ -166,11 +157,12 @@ export function MapView({
     const free = stage.current;
     const instance = new MapLibreMap({
       container: container.current,
-      style: STYLE_URL,
+      style: BASEMAP,
       attributionControl: false,
       dragRotate: false,
       pitchWithRotate: false,
     });
+    retireOutline(instance);
     frame(instance, free, LOWER_48, 0);
     instance.addControl(new NavigationControl({ showCompass: false }), "top-right");
     instance.addControl(new AttributionControl({ compact: true }), "top-right");
@@ -191,9 +183,6 @@ export function MapView({
 
     // "style.load" rather than "load": routes need not wait for the basemap's tiles.
     instance.once("style.load", () => {
-      for (const [layer, property, color] of BASEMAP_TINTS) {
-        if (instance.getLayer(layer)) instance.setPaintProperty(layer, property, color);
-      }
       addTripLayers(instance);
 
       // Checkpoints answer to the mouse on every route, not just the selected one.

@@ -18,9 +18,6 @@ import {
 import { prefersStillness } from "../lib/motion";
 import { RISK_COLOR } from "../lib/risk";
 
-/** A light basemap that leaves the colour to the routes; free, no key needed. */
-export const STYLE_URL = "https://tiles.openfreemap.org/styles/positron";
-
 const INK = "#12201b";
 const SIGN_GREEN = "#006747";
 const CLEAR = "rgba(0, 103, 71, 0)";
