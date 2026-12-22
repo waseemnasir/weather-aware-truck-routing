@@ -34,9 +34,9 @@ class Squalls(FakeWeather):
         ]
 
 
-def trip(load_lb: float = 20_000, minutes: int = 95) -> Trip:
+def trip(load_lb: float = 20_000, minutes: int = 95, interval_miles: float = 25) -> Trip:
     leave = datetime.now(UTC) + timedelta(minutes=minutes)
-    return Trip(ORIGIN, DESTINATION, leave, load_lb, 25)
+    return Trip(ORIGIN, DESTINATION, leave, load_lb, interval_miles)
 
 
 def router() -> FakeRouter:
@@ -58,8 +58,11 @@ def shown_severity(answer: dict, point: int, moment: datetime) -> float:
 
 
 @pytest.mark.parametrize("load_lb", [20_000, 35_000, 45_000])
-def test_the_map_agrees_with_every_checkpoint_at_its_eta(load_lb):
-    this_trip, weather = trip(load_lb), Squalls()
+@pytest.mark.parametrize("shares_forecasts", [False, True])
+def test_the_map_agrees_with_every_checkpoint_at_its_eta(load_lb, shares_forecasts, monkeypatch):
+    if shares_forecasts:
+        monkeypatch.setattr("planner.services.planning.MAX_FORECAST_PLACES", 30)
+    this_trip, weather = trip(load_lb, interval_miles=10), Squalls()
     plan = plan_trip(this_trip, router=router(), weather=weather)
     answer = heatmap_json(build_heatmap(this_trip, router=router(), weather=weather))
     at = {tuple(point): i for i, point in enumerate(answer["points"])}

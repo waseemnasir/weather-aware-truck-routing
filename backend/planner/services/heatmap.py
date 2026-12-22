@@ -7,11 +7,16 @@ from datetime import UTC, datetime
 
 from django.core.cache.backends.base import BaseCache
 
-from planner.domain.checkpoints import place_checkpoints
 from planner.domain.corridor import CorridorGrid, corridor_grid, corridor_half_width_m
 from planner.domain.geo import LatLon
 from planner.domain.weather import HOUR_S
-from planner.services.planning import HEATMAP_SPAN, Trip, Weather, trip_routes
+from planner.services.planning import (
+    HEATMAP_SPAN,
+    Trip,
+    Weather,
+    trip_checkpoints,
+    trip_routes,
+)
 from planner.services.routing import Router
 
 
@@ -38,13 +43,11 @@ def build_heatmap(
     routes = trip_routes(trip, router, route_cache)
     half_width_m = corridor_half_width_m(max(route.length_m for route in routes))
     grid = corridor_grid([route.polyline for route in routes], half_width_m)
-    checkpoints = [
-        checkpoint.position
-        for route in routes
-        for checkpoint in place_checkpoints(route, trip.departure, trip.interval_miles)
-    ]
-    points = tuple(dict.fromkeys([*grid.centers, *checkpoints]))
-    forecasts = weather.hourly_forecasts(points, trip.departure + HEATMAP_SPAN)
+    # Every point of the map, and where its weather is taken from.
+    places = {center: center for center in grid.centers}
+    for checkpoints in trip_checkpoints(trip, routes):
+        places |= {checkpoint.position: checkpoint.forecast_at for checkpoint in checkpoints}
+    forecasts = weather.hourly_forecasts(list(places.values()), trip.departure + HEATMAP_SPAN)
 
     first = int(trip.departure.timestamp()) // HOUR_S * HOUR_S
     # The span plus one hour to interpolate the wind towards, plus the part hour at the start.
@@ -53,7 +56,7 @@ def build_heatmap(
     return Heatmap(
         trip=trip,
         grid=grid,
-        points=points,
+        points=tuple(places),
         first_hour=datetime.fromtimestamp(first, UTC),
         hours=tuple(zip(*columns, strict=True)),
     )

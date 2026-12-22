@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 
 from planner.domain.geo import METERS_PER_MILE, LatLon
@@ -18,6 +18,7 @@ class Checkpoint:
     distance_m: float  # from the origin, measured like the provider's route length
     position: LatLon
     eta: datetime  # when the truck gets there (timezone-aware)
+    forecast_at: LatLon  # where its weather is taken from: normally its own position
 
     @property
     def miles(self) -> float:
@@ -48,16 +49,37 @@ def place_checkpoints(
     """
     if departure.tzinfo is None:
         raise ValueError("departure must be timezone-aware")
-    scale = route.polyline.length_m / route.length_m if route.length_m > 0 else 0.0
     return [
         Checkpoint(
             index=i,
             distance_m=distance,
-            position=route.polyline.point_at(distance * scale),
+            position=(position := _position_at(route, distance)),
             eta=departure + timedelta(seconds=route.profile.elapsed_at(distance)),
+            forecast_at=position,
         )
         for i, distance in enumerate(checkpoint_distances_m(route.length_m, interval_miles))
     ]
+
+
+def share_forecasts(
+    route: RouteOption, checkpoints: Sequence[Checkpoint], spacing_miles: float
+) -> list[Checkpoint]:
+    """The same checkpoints, each with the weather of the nearest `spacing_miles` point."""
+    marks = checkpoint_distances_m(route.length_m, spacing_miles)
+    return [
+        replace(
+            checkpoint,
+            forecast_at=_position_at(
+                route, min(marks, key=lambda mark: abs(mark - checkpoint.distance_m))
+            ),
+        )
+        for checkpoint in checkpoints
+    ]
+
+
+def _position_at(route: RouteOption, distance_m: float) -> LatLon:
+    scale = route.polyline.length_m / route.length_m if route.length_m > 0 else 0.0
+    return route.polyline.point_at(distance_m * scale)
 
 
 def checkpoint_spans_m(

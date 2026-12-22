@@ -9,7 +9,7 @@ from typing import Protocol
 
 from django.core.cache.backends.base import BaseCache
 
-from planner.domain.checkpoints import Checkpoint, place_checkpoints
+from planner.domain.checkpoints import Checkpoint, place_checkpoints, share_forecasts
 from planner.domain.geo import LatLon
 from planner.domain.recommend import RouteSummary, rank, summarize, why_better
 from planner.domain.risk import Conditions, RiskAssessment, RiskLevel, assess
@@ -21,6 +21,12 @@ ROUTE_NAMES = "ABCDEFGH"
 ROUTE_CACHE_TTL_S = 10 * 60
 DEPARTURE_BUCKET_S = 15 * 60  # departures within the same quarter hour share routes
 HEATMAP_SPAN = timedelta(hours=48)
+
+# Open-Meteo's free tier answers for 600 places a minute, and the heatmap takes up to 200.
+# A trip with more checkpoints than this shares forecasts between them. In practice those
+# are trips of over 1,300 miles with a checkpoint every 10.
+MAX_FORECAST_PLACES = 400
+SHARED_FORECAST_MILES = 25
 
 
 class Weather(Protocol):
@@ -71,12 +77,12 @@ def plan_trip(
     trip: Trip, *, router: Router, weather: Weather, route_cache: BaseCache | None = None
 ) -> TripPlan:
     routes = trip_routes(trip, router, route_cache)
-    placed = [place_checkpoints(route, trip.departure, trip.interval_miles) for route in routes]
+    placed = trip_checkpoints(trip, routes)
     everything = [checkpoint for checkpoints in placed for checkpoint in checkpoints]
     # One batched weather lookup for every checkpoint of every route. It reaches as far as
     # the heatmap, which shows the same checkpoints and then finds them in the cache.
     until = max(trip.departure + HEATMAP_SPAN, *(c.eta for c in everything))
-    forecasts = iter(weather.hourly_forecasts([c.position for c in everything], until))
+    forecasts = iter(weather.hourly_forecasts([c.forecast_at for c in everything], until))
 
     plans = []
     for name, route, checkpoints in zip(ROUTE_NAMES, routes, placed, strict=False):
@@ -96,6 +102,17 @@ def plan_trip(
         for i in ranking[1:]
     )
     return TripPlan(trip, tuple(plans), tuple(ranking), reasons, _warnings(plans))
+
+
+def trip_checkpoints(trip: Trip, routes: Sequence[RouteOption]) -> list[list[Checkpoint]]:
+    """The checkpoints of every route, and where the weather of each is taken from."""
+    placed = [place_checkpoints(route, trip.departure, trip.interval_miles) for route in routes]
+    if sum(map(len, placed)) <= MAX_FORECAST_PLACES or trip.interval_miles >= SHARED_FORECAST_MILES:
+        return placed
+    return [
+        share_forecasts(route, checkpoints, SHARED_FORECAST_MILES)
+        for route, checkpoints in zip(routes, placed, strict=True)
+    ]
 
 
 def trip_routes(trip: Trip, router: Router, cache: BaseCache | None) -> list[RouteOption]:
@@ -132,6 +149,11 @@ def _warnings(plans: Sequence[RoutePlan]) -> tuple[str, ...]:
     if all(plan.summary.miles(RiskLevel.NO_TRAVEL) > 0 for plan in plans):
         warnings.append(
             "Every route meets No-Travel conditions at this departure time. Consider leaving later."
+        )
+    if any(c.checkpoint.forecast_at != c.checkpoint.position for p in plans for c in p.checkpoints):
+        warnings.append(
+            f"On a trip this long, each checkpoint shows the weather of the nearest"
+            f" {SHARED_FORECAST_MILES}-mile point."
         )
     if any(plan.summary.unknown_miles > 0 for plan in plans):
         warnings.append(

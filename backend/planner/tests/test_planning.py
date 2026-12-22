@@ -2,8 +2,9 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
+from planner.domain.geo import METERS_PER_MILE, LatLon, haversine_m
 from planner.domain.risk import RiskLevel
-from planner.services.planning import Trip, plan_trip
+from planner.services.planning import MAX_FORECAST_PLACES, Trip, plan_trip
 from planner.tests.fakes import (
     DESTINATION,
     DIRECT,
@@ -13,6 +14,7 @@ from planner.tests.fakes import (
     FakeRouter,
     FakeWeather,
     gale_on_the_direct_road,
+    route_through,
 )
 
 
@@ -59,6 +61,28 @@ def test_checkpoints_past_the_forecast_have_no_risk_level():
     assert direct.checkpoints[-1].risk is None
     assert direct.summary.unknown_miles > 0
     assert any("forecast does not reach" in warning for warning in result.warnings)
+
+
+class CountingWeather(FakeWeather):
+    def hourly_forecasts(self, places, until):
+        self.asked = set(places)
+        return super().hourly_forecasts(places, until)
+
+
+@pytest.mark.parametrize(("miles", "shares"), [(1_000, False), (2_800, True)])
+def test_only_very_long_trips_share_forecasts(miles, shares):
+    ends = [(LatLon(lat, -120), LatLon(lat, -120 + miles / 52)) for lat in (40, 41, 42)]
+    router = FakeRouter([route_through(*pair) for pair in ends])
+    trip = Trip(*ends[0], datetime.now(UTC) + timedelta(hours=1), 20_000, 10)
+    weather = CountingWeather()
+
+    result = plan_trip(trip, router=router, weather=weather)
+
+    assert len(weather.asked) <= MAX_FORECAST_PLACES
+    everything = [c.checkpoint for route in result.routes for c in route.checkpoints]
+    away = max(haversine_m(c.position, c.forecast_at) for c in everything) / METERS_PER_MILE
+    assert away == pytest.approx(10 if shares else 0, abs=0.5)
+    assert any("nearest 25-mile point" in warning for warning in result.warnings) == shares
 
 
 def test_each_checkpoint_knows_its_time_zone():
