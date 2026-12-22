@@ -11,5 +11,6 @@ export default defineConfig({
     // the API at VITE_API_URL instead.
     proxy: { "/api": "http://127.0.0.1:8000" },
   },
-  test: { environment: "node" },
+  // The tests must not depend on the API address in a developer's .env.local.
+  test: { environment: "node", env: { VITE_API_URL: "" } },
 });
