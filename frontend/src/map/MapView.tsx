@@ -356,11 +356,27 @@ export function MapView({
       id: checkpointFeatureId(found.routeIndex, highlighted.index),
     };
     map.setFeatureState(target, { hover: true });
-    const popup = new Popup({ ...POPUP, padding: insets(map, stage.current) })
-      .setLngLat([found.checkpoint.lon, found.checkpoint.lat])
+    const place: Position = [found.checkpoint.lon, found.checkpoint.lat];
+    const padding = insets(map, stage.current);
+    const popup = new Popup({ ...POPUP, padding })
+      .setLngLat(place)
       .setHTML(checkpointPopupHtml(highlighted.routeId, found.checkpoint))
       .addTo(map);
+    // On a map zoomed in elsewhere the checkpoint is out of sight, until the map moves there.
+    const { clientWidth, clientHeight } = map.getContainer();
+    const follow = () => {
+      const { x, y } = map.project(place);
+      const inSight =
+        x >= padding.left &&
+        x <= clientWidth - padding.right &&
+        y >= padding.top &&
+        y <= clientHeight - padding.bottom;
+      popup.getElement().style.visibility = inSight ? "" : "hidden";
+    };
+    follow();
+    map.on("move", follow);
     return () => {
+      map.off("move", follow);
       map.setFeatureState(target, { hover: false });
       popup.remove();
     };
