@@ -6,7 +6,7 @@
 
 services:
   - type: web
-    name: weather-truck-routing-api
+    name: waseem-truck-routing-api
     runtime: python
     plan: free
     rootDir: backend
@@ -22,10 +22,10 @@ services:
       - key: TOMTOM_API_KEY
         sync: false # asked for in the dashboard, never stored in the repo
       - key: CORS_ALLOWED_ORIGINS
-        value: https://weather-truck-routing.onrender.com
+        value: https://waseem-truck-routing.onrender.com
 
   - type: web
-    name: weather-truck-routing
+    name: waseem-truck-routing
     runtime: static
     rootDir: frontend
     buildCommand: npm ci && npm run build
@@ -34,7 +34,7 @@ services:
       - key: NODE_VERSION
         value: 22.20.0
       - key: VITE_API_URL
-        value: https://weather-truck-routing-api.onrender.com
+        value: https://waseem-truck-routing-api.onrender.com
     headers:
       # Built files carry a content hash in their name, so browsers may keep them for good.
       - path: /assets/*
