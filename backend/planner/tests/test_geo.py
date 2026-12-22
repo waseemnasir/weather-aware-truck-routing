@@ -56,6 +56,30 @@ def test_simplify_keeps_real_bends():
     assert simplify(points, tolerance_m=50) == points
 
 
+def test_simplify_stays_within_the_tolerance_of_a_winding_road():
+    # Bends of every size, a straight stretch, and a spur that doubles back on itself.
+    road = [
+        LatLon(40 + 0.3 * math.sin(i / 40) + 0.004 * math.sin(i / 3), -100 + i * 0.002)
+        for i in range(2_000)
+    ]
+    road += [LatLon(road[-1].lat, road[-1].lon + i * 0.001) for i in range(1, 200)]
+    road += [LatLon(road[-1].lat + i * 0.001, road[-1].lon) for i in (1, 2, 3, 2, 1, 0)]
+
+    drawn = simplify(road, tolerance_m=50)
+
+    assert len(drawn) < len(road) / 4
+    assert (drawn[0], drawn[-1]) == (road[0], road[-1])
+    line = Polyline.from_points(drawn)
+    samples = [line.point_at(line.length_m * k / 60_000) for k in range(60_001)]
+    grid: dict[tuple[int, int], list[LatLon]] = {}
+    for sample in samples:
+        grid.setdefault((round(sample.lat / 0.002), round(sample.lon / 0.002)), []).append(sample)
+    for vertex in road:
+        row, col = round(vertex.lat / 0.002), round(vertex.lon / 0.002)
+        near = [p for r in (-1, 0, 1) for c in (-1, 0, 1) for p in grid.get((row + r, col + c), [])]
+        assert min(haversine_m(vertex, p) for p in near) < 75
+
+
 def test_simplify_keeps_short_lines_as_they_are():
     points = [LatLon(30.0, -100.0), LatLon(31.0, -100.0)]
     assert simplify(points, tolerance_m=50) == points

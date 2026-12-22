@@ -62,9 +62,7 @@ class GeocodeView(APIView):
     throttle_scope = "geocode"
 
     def get(self, request: Request) -> Response:
-        query = request.query_params.get("q", "").strip()[:MAX_QUERY_LENGTH]
-        if len(query) < 2:
-            return Response({"results": []})
+        query = request.query_params.get("q", "")[:MAX_QUERY_LENGTH]
         with provider_errors():
             places = providers.geocoder().search(query)
         return Response({"results": [place_json(place) for place in places]})

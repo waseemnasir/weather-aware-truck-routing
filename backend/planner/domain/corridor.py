@@ -32,14 +32,12 @@ def unproject(x: float, y: float) -> LatLon:
 
 @dataclass(frozen=True)
 class CorridorGrid:
-    """Cells within the corridor, inside a cols x rows box whose row 0 is the north."""
+    """Evenly spaced points covering the corridor, and the box that holds them."""
 
-    cols: int
-    rows: int
-    northwest: LatLon  # outer corners of the box
+    centers: tuple[LatLon, ...]
+    cell_deg: float  # spacing, in degrees of longitude
+    northwest: LatLon
     southeast: LatLon
-    cells: tuple[int, ...]  # row-major indices of the cells near a route
-    centers: tuple[LatLon, ...]  # the middle of each of those cells
 
 
 def corridor_half_width_m(route_length_m: float) -> float:
@@ -91,17 +89,13 @@ def _cells_near(
 
 
 def _grid(cells: set[tuple[int, int]], size: float) -> CorridorGrid:
-    # One empty cell all round, so the drawn corridor can fade out at its edges.
-    top = min(row for row, _ in cells) - 1
-    left = min(col for _, col in cells) - 1
-    rows = max(row for row, _ in cells) - top + 2
-    cols = max(col for _, col in cells) - left + 2
-    ordered = sorted(cells)
+    # Two empty cells all round, so the drawn corridor can fade out inside the box.
+    rows, cols = [row for row, _ in cells], [col for _, col in cells]
     return CorridorGrid(
-        cols=cols,
-        rows=rows,
-        northwest=unproject(left * size, top * size),
-        southeast=unproject((left + cols) * size, (top + rows) * size),
-        cells=tuple((row - top) * cols + (col - left) for row, col in ordered),
-        centers=tuple(unproject((col + 0.5) * size, (row + 0.5) * size) for row, col in ordered),
+        centers=tuple(
+            unproject((col + 0.5) * size, (row + 0.5) * size) for row, col in sorted(cells)
+        ),
+        cell_deg=size * 360,
+        northwest=unproject((min(cols) - 2) * size, (min(rows) - 2) * size),
+        southeast=unproject((max(cols) + 3) * size, (max(rows) + 3) * size),
     )

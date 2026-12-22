@@ -1,13 +1,14 @@
 """TomTom clients: truck routing with alternatives, and place search for the trip form.
 
 Routing:   https://docs.tomtom.com/routing-api/documentation/routing/calculate-route
-Geocoding: https://docs.tomtom.com/search-api/documentation/geocoding-service/geocode
+Search:    https://docs.tomtom.com/search-api/documentation/search-service/fuzzy-search
 """
 
 from __future__ import annotations
 
 import hashlib
 import logging
+import re
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -25,11 +26,16 @@ from planner.services.http import ThreadLocalSessions
 logger = logging.getLogger(__name__)
 
 ROUTE_URL = "https://api.tomtom.com/routing/1/calculateRoute/{locations}/json"
-# The Geocoding API (20,000 free requests a month) rather than Fuzzy Search (2,500):
-# the form only needs cities and addresses, and it asks as the user types.
+# Fuzzy Search understands half-typed names ("denv" is Denver) but is free for only 2,500
+# requests a month. The Geocoding API wants whole names and allows 20,000: the fallback.
+SEARCH_URL = "https://api.tomtom.com/search/2/search/{query}.json"
 GEOCODE_URL = "https://api.tomtom.com/search/2/geocode/{query}.json"
 SEARCH_COUNTRIES = "US,CA"
+MIN_QUERY_LENGTH = 3
 GEOCODE_CACHE_TTL_S = 24 * 3600
+
+# (connect, read). Comparing coast-to-coast truck routes takes TomTom about 15 seconds.
+ROUTE_TIMEOUT_S = (4.0, 28.0)
 
 KG_PER_LB = 0.45359237
 # The driver enters the load; routing needs the whole vehicle. 35,000 lb is a
@@ -39,6 +45,7 @@ TRUCK_MAX_SPEED_KMH = 105  # about 65 mph, a common fleet speed limiter
 # A departure this close to now is sent as "now"; TomTom rejects times in the past.
 NOW_TOLERANCE = timedelta(minutes=1)
 MAIN_ROAD_MIN_SHARE = 0.05  # roads under 5% of the trip are left out of the "via" label
+_COMPASS_SUFFIX = re.compile(r" (?:N|S|E|W|NE|NW|SE|SW)$")  # "I-80 W" is I-80
 
 _PLACE_KINDS = {
     "Geography": "city",
@@ -74,7 +81,7 @@ class TomTomRouter:
         api_key: str,
         *,
         sessions: ThreadLocalSessions | None = None,
-        timeout_s: float = 30.0,
+        timeout_s: tuple[float, float] = ROUTE_TIMEOUT_S,
         clock: Callable[[], datetime] | None = None,
     ) -> None:
         if not api_key:
@@ -111,7 +118,8 @@ class TomTomRouter:
             "traffic": "true",
             "departAt": self._depart_at(departure),
             "maxAlternatives": 0 if via else max_alternatives,
-            "instructionsType": "coded",
+            "instructionsType": "coded",  # for the road numbers
+            "extendedRouteRepresentation": ["distance", "travelTime"],  # for the timing
         }
         try:
             response = self._sessions.get().get(
@@ -155,33 +163,39 @@ class TomTomGeocoder:
     def search(self, text: str, limit: int = 6) -> list[Place]:
         """Places matching what the user has typed so far, best match first."""
         query = " ".join(text.split())
-        if len(query) < 2:
+        if len(query) < MIN_QUERY_LENGTH:
             return []
         digest = hashlib.sha1(f"{limit}:{query.lower()}".encode()).hexdigest()
         cache_key = f"geocode:{digest}"
         cached = self._cache.get(cache_key)
         if cached is not None:
             return cached
+        try:
+            places = self._ask(SEARCH_URL, query, limit, idxSet="Geo,PAD,Addr,Str")
+        except RoutingError as exc:
+            logger.warning("Fuzzy Search failed (%s); using the Geocoding API", exc)
+            places = self._ask(GEOCODE_URL, query, limit)
+        self._cache.set(cache_key, places, GEOCODE_CACHE_TTL_S)
+        return places
+
+    def _ask(self, url: str, query: str, limit: int, **extra: str) -> list[Place]:
         params = {
             "key": self._api_key,
             "typeahead": "true",
             "limit": limit,
             "countrySet": SEARCH_COUNTRIES,
             "language": "en-US",
+            **extra,
         }
         try:
             response = self._sessions.get().get(
-                GEOCODE_URL.format(query=quote(query, safe="")),
-                params=params,
-                timeout=self._timeout_s,
+                url.format(query=quote(query, safe="")), params=params, timeout=self._timeout_s
             )
         except requests.RequestException as exc:
             raise RoutingError(f"TomTom could not be reached ({exc.__class__.__name__})") from exc
         if response.status_code != 200:
             raise _error(response)
-        places = _unique(parse_place(item) for item in response.json().get("results", []))
-        self._cache.set(cache_key, places, GEOCODE_CACHE_TTL_S)
-        return places
+        return _unique(parse_place(item) for item in response.json().get("results", []))
 
 
 def parse_route(item: dict[str, Any]) -> RouteOption:
@@ -197,6 +211,10 @@ def parse_route(item: dict[str, Any]) -> RouteOption:
         raise RoutingError("TomTom returned a route without geometry")
     instructions = item.get("guidance", {}).get("instructions", [])
     timing = [
+        (step["distanceInMeters"], step["travelTimeInSeconds"])
+        for step in item.get("progress", [])
+        if "distanceInMeters" in step and "travelTimeInSeconds" in step
+    ] or [
         (step["routeOffsetInMeters"], step["travelTimeInSeconds"])
         for step in instructions
         if "routeOffsetInMeters" in step and "travelTimeInSeconds" in step
@@ -212,21 +230,24 @@ def parse_route(item: dict[str, Any]) -> RouteOption:
 
 
 def main_roads(
-    instructions: Sequence[dict[str, Any]], length_m: float, limit: int = 3
+    instructions: Sequence[dict[str, Any]], length_m: float, limit: int = 4
 ) -> tuple[str, ...]:
-    """Road numbers the route spends the most distance on, longest first (e.g. I-35, I-44)."""
-    distance_by_road: dict[str, float] = {}
+    """The road numbers that cover most of the route, in driving order (e.g. I-44, I-55)."""
+    distance_by_road: dict[str, float] = {}  # in the order the truck first meets them
     following_steps = [*instructions[1:], None]
     for step, following in zip(instructions, following_steps, strict=True):
         roads = step.get("roadNumbers") or ()
         if not roads:
             continue
+        road = _COMPASS_SUFFIX.sub("", roads[0])
         end = following.get("routeOffsetInMeters", length_m) if following else length_m
         distance = max(0.0, end - step.get("routeOffsetInMeters", 0))
-        distance_by_road[roads[0]] = distance_by_road.get(roads[0], 0.0) + distance
-    ranked = sorted(distance_by_road.items(), key=lambda item: item[1], reverse=True)
+        distance_by_road[road] = distance_by_road.get(road, 0.0) + distance
+    longest = sorted(distance_by_road, key=distance_by_road.__getitem__, reverse=True)[:limit]
     return tuple(
-        road for road, distance in ranked[:limit] if distance >= MAIN_ROAD_MIN_SHARE * length_m
+        road
+        for road, distance in distance_by_road.items()
+        if road in longest and distance >= MAIN_ROAD_MIN_SHARE * length_m
     )
 
 

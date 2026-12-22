@@ -1,51 +1,59 @@
-"""The weather heatmap: risk over the trip corridor, hour by hour after departure."""
+"""The weather heatmap: the forecast over the trip corridor for 48 hours after departure."""
 
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import UTC, datetime
 
 from django.core.cache.backends.base import BaseCache
 
+from planner.domain.checkpoints import place_checkpoints
 from planner.domain.corridor import CorridorGrid, corridor_grid, corridor_half_width_m
-from planner.domain.risk import Severity, severity
-from planner.domain.weather import HourlyForecast
-from planner.services.planning import Trip, Weather, trip_routes
+from planner.domain.geo import LatLon
+from planner.domain.weather import HOUR_S
+from planner.services.planning import HEATMAP_SPAN, Trip, Weather, trip_routes
 from planner.services.routing import Router
-
-HEATMAP_HOURS = 48
 
 
 @dataclass(frozen=True)
 class Heatmap:
-    departure: datetime
+    """Hourly weather at points over the corridor, from the hour the truck leaves in."""
+
+    trip: Trip
     grid: CorridorGrid
-    # frames[h][i]: cell i, h hours after departure; None where there is no forecast.
-    frames: tuple[tuple[Severity | None, ...], ...]
+    points: tuple[LatLon, ...]  # the grid, then every checkpoint of every route
+    first_hour: datetime
+    # hours[h][i]: (wind mph, rain in/hr, snow in/hr) at point i; None = no forecast.
+    hours: tuple[tuple[tuple[float, float, float] | None, ...], ...]
 
 
 def build_heatmap(
     trip: Trip, *, router: Router, weather: Weather, route_cache: BaseCache | None = None
 ) -> Heatmap:
-    """Weather over the corridor of the trip's routes, from departure to 48 hours later.
+    """The forecast for an even grid over the corridor and for the checkpoints themselves.
 
-    Each frame uses the same sampling and the same rules as the checkpoints, so the
-    colour under a checkpoint at its ETA agrees with the checkpoint's own risk.
+    A thunderstorm is often smaller than the grid's spacing. With the checkpoints among
+    the points, the map always shows the weather that gave a checkpoint its risk level.
     """
     routes = trip_routes(trip, router, route_cache)
     half_width_m = corridor_half_width_m(max(route.length_m for route in routes))
     grid = corridor_grid([route.polyline for route in routes], half_width_m)
-    moments = [trip.departure + timedelta(hours=h) for h in range(HEATMAP_HOURS + 1)]
-    forecasts = weather.hourly_forecasts(grid.centers, moments[-1])
-    frames = tuple(
-        tuple(_severity_at(forecast, moment, trip.load_lb) for forecast in forecasts)
-        for moment in moments
+    checkpoints = [
+        checkpoint.position
+        for route in routes
+        for checkpoint in place_checkpoints(route, trip.departure, trip.interval_miles)
+    ]
+    points = tuple(dict.fromkeys([*grid.centers, *checkpoints]))
+    forecasts = weather.hourly_forecasts(points, trip.departure + HEATMAP_SPAN)
+
+    first = int(trip.departure.timestamp()) // HOUR_S * HOUR_S
+    # The span plus one hour to interpolate the wind towards, plus the part hour at the start.
+    count = int(HEATMAP_SPAN.total_seconds()) // HOUR_S + 2
+    columns = [f.window(first, count) if f else [None] * count for f in forecasts]
+    return Heatmap(
+        trip=trip,
+        grid=grid,
+        points=points,
+        first_hour=datetime.fromtimestamp(first, UTC),
+        hours=tuple(zip(*columns, strict=True)),
     )
-    return Heatmap(trip.departure, grid, frames)
-
-
-def _severity_at(
-    forecast: HourlyForecast | None, moment: datetime, load_lb: float
-) -> Severity | None:
-    conditions = forecast.conditions_at(moment) if forecast else None
-    return severity(conditions, load_lb) if conditions else None

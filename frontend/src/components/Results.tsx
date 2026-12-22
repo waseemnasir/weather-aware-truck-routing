@@ -26,8 +26,10 @@ export function Recommendation({ plan }: { plan: Plan }) {
         <span className="font-normal text-slate-600">{best.via.length ? via(best) : ""}</span>
       </h2>
       <p className="text-sm text-slate-600">
-        {formatMiles(best.distance_miles)} · {formatDuration(best.duration_s)} · worst risk{" "}
-        {RISK_LABEL[best.risk.worst ?? "unknown"]}
+        {formatMiles(best.distance_miles)} · {formatDuration(best.duration_s)} ·{" "}
+        {best.risk.worst === "low"
+          ? "low risk all the way"
+          : `worst risk ${RISK_LABEL[best.risk.worst ?? "unknown"]}`}
       </p>
       {plan.reasons.length > 0 && (
         <ul className="mt-2 space-y-0.5 text-sm text-slate-700">

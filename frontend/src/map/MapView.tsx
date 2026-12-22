@@ -36,6 +36,15 @@ setWorkerUrl(workerUrl);
 const US_CENTER: [number, number] = [-98.5, 39.5];
 const CHECKPOINT_LAYERS = [LAYERS.checkpoints, LAYERS.otherCheckpoints];
 
+function showWholeTrip(map: MapLibreMap, plan: Plan): void {
+  const bounds = planBounds(plan);
+  if (!bounds) return;
+  // Leave room for the forecast panel along the bottom, less of it on small screens.
+  const bottom = Math.min(230, map.getContainer().clientHeight * 0.4);
+  const padding = { top: 56, bottom, left: 56, right: 56 };
+  map.fitBounds(bounds, { padding, maxZoom: 9, duration: 700 });
+}
+
 export function MapView({
   plan,
   selectedRouteId,
@@ -153,12 +162,7 @@ export function MapView({
   useEffect(() => {
     if (!map) return;
     setPlanData(map, plan);
-    const bounds = plan && planBounds(plan);
-    if (!bounds) return;
-    // Leave room for the forecast panel along the bottom, less of it on small screens.
-    const bottom = Math.min(230, map.getContainer().clientHeight * 0.4);
-    const padding = { top: 56, bottom, left: 56, right: 56 };
-    map.fitBounds(bounds, { padding, maxZoom: 9, duration: 700 });
+    if (plan) showWholeTrip(map, plan);
   }, [map, plan]);
 
   // The selected route is drawn on top, in risk colours.
@@ -236,6 +240,15 @@ export function MapView({
   return (
     <>
       <div ref={container} className="h-full w-full" aria-label="Route map" role="region" />
+      {map && plan && (
+        <button
+          type="button"
+          onClick={() => showWholeTrip(map, plan)}
+          className="absolute top-2.5 left-3 rounded-md bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 shadow-md hover:text-slate-950"
+        >
+          Whole trip
+        </button>
+      )}
       {map && children?.(map)}
     </>
   );

@@ -31,6 +31,9 @@ EXPECTED_UNITS = {
 PLACES_PER_REQUEST = 100  # keeps the URL short
 MAX_FORECAST_HOURS = 16 * 24  # how far ahead Open-Meteo forecasts
 CACHE_TTL_S = 30 * 60
+# (connect, read). Answers normally take about a second, but one now and then hangs for
+# ten or more. Giving up early and asking again is much faster than waiting it out.
+TIMEOUT_S = (4.0, 6.0)
 COORD_DECIMALS = 2  # about 1 km; the forecast models themselves are 3-25 km grids
 
 
@@ -49,7 +52,7 @@ class OpenMeteoClient:
         *,
         cache: BaseCache | None = None,
         sessions: ThreadLocalSessions | None = None,
-        timeout_s: float = 15.0,
+        timeout_s: tuple[float, float] = TIMEOUT_S,
         max_workers: int = 4,
         clock: Callable[[], datetime] | None = None,
     ) -> None:

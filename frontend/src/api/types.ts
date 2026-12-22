@@ -82,16 +82,20 @@ export interface RoutePlan {
 
 export type HeatmapMetric = "overall" | "wind" | "rain" | "snow";
 
-/** Risk over the trip corridor, hour by hour after departure. */
+/** The forecast over the trip corridor, hour by hour. */
 export interface HeatmapData {
-  departure: string; // hour 0
-  hours: number; // the last hour, 48
-  steps_per_level: number; // severities are whole numbers in 1/20 of a risk level
-  cols: number; // the grid is square in Web Mercator; row 0 is the north
-  rows: number;
+  departure: string;
+  hours: number; // how long after departure it reaches: 48
+  first_hour: string; // the clock hour the truck leaves in
+  cell_deg: number; // spacing of the even points, in degrees of longitude
   bounds: { west: number; south: number; east: number; north: number };
-  cells: number[]; // row-major indices of the cells inside the corridor
-  metrics: Record<HeatmapMetric, number[]>; // hour by hour, cell by cell; -1 = no forecast
+  points: [number, number][]; // [lon, lat]: an even grid, then every checkpoint
+  // Hour by hour and point by point; -1 = no forecast.
+  wind: number[]; // tenths of a mph, at the start of the hour
+  rain: number[]; // hundredths of an inch, during the hour
+  snow: number[];
+  /** Severity (0-5, whole part = risk level) by reading, for this trip's load. */
+  severity: { wind: number[]; rain: number[]; snow: number[] };
 }
 
 export interface Plan {

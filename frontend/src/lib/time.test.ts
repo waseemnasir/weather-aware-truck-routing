@@ -10,11 +10,9 @@ import {
 
 describe("localToInstant", () => {
   it("reads the wall-clock time in the origin's zone", () => {
-    expect(localToInstant("2026-12-22T08:00", "America/Denver")).toBe("2026-12-22T08:00:00-07:00");
-    expect(localToInstant("2026-07-01T08:00", "America/Denver")).toBe("2026-07-01T08:00:00-06:00");
-    expect(localToInstant("2026-12-22T08:00", "America/New_York")).toBe(
-      "2026-12-22T08:00:00-05:00",
-    );
+    expect(localToInstant("2026-12-22T08:00", "America/Denver")).toBe("2026-12-22T15:00:00.000Z");
+    expect(localToInstant("2026-07-01T08:00", "America/Denver")).toBe("2026-07-01T14:00:00.000Z");
+    expect(localToInstant("2026-12-22T08:00", "America/New_York")).toBe("2026-12-22T13:00:00.000Z");
   });
 
   it("returns null for an empty or broken input", () => {

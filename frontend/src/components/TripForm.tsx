@@ -1,5 +1,4 @@
-import { DateTime } from "luxon";
-import { useState, type FormEvent } from "react";
+import { useEffect, useEffectEvent, useState, type FormEvent } from "react";
 import { useTimezone } from "../api/queries";
 import type { Place, PlanRequest } from "../api/types";
 import { formatPounds } from "../lib/format";
@@ -8,6 +7,7 @@ import {
   localToInstant,
   nextQuarterHour,
   notBeforeNow,
+  wallClock,
   zoneAbbreviation,
 } from "../lib/time";
 import { PlaceInput } from "./PlaceInput";
@@ -16,6 +16,7 @@ const INTERVALS = [10, 25, 50] as const;
 type Interval = (typeof INTERVALS)[number];
 const LOAD_PRESETS = [20_000, 35_000, 45_000];
 const MAX_LOAD_LB = 80_000;
+const PREPARE_AFTER_MS = 600;
 
 const EXAMPLES: { name: string; origin: Place; destination: Place }[] = [
   {
@@ -45,9 +46,15 @@ interface TripFormProps {
   onPlan: (request: PlanRequest, labels: TripLabels) => void;
   /** Checks the weather of the current plan more or less often. */
   onResample: (intervalMiles: number) => void;
+  /** The form is complete: a good moment to start planning ahead of the click. */
+  onPrepare: (request: PlanRequest) => void;
 }
 
-export function TripForm({ busy, onPlan, onResample }: TripFormProps) {
+const FIELD =
+  "w-full rounded-lg border bg-white px-3 py-2 text-sm text-slate-900 shadow-xs outline-none focus:border-sky-500 focus:ring-2 focus:ring-sky-500/20";
+const LABEL = "text-xs font-medium text-slate-600";
+
+export function TripForm({ busy, onPlan, onResample, onPrepare }: TripFormProps) {
   const [origin, setOrigin] = useState<Place | null>(null);
   const [destination, setDestination] = useState<Place | null>(null);
   const [loadText, setLoadText] = useState("35000");
@@ -69,37 +76,34 @@ export function TripForm({ busy, onPlan, onResample }: TripFormProps) {
   const loadValid =
     loadText.trim() !== "" && Number.isFinite(load) && load >= 0 && load <= MAX_LOAD_LB;
 
-  /** An untouched departure means "as soon as possible", so it never slips into the past. */
-  function departureToSend(): string | null {
+  function buildRequest(from: Place | null, to: Place | null): PlanRequest | null {
     const instant = localToInstant(departure, zone);
-    return instant && !departureEdited ? notBeforeNow(instant) : instant;
-  }
-
-  function request(): PlanRequest | null {
-    const leaveAt = departureToSend();
-    if (!origin || !destination || !loadValid || !leaveAt) return null;
+    if (!from || !to || !loadValid || !instant) return null;
     return {
-      origin: { lat: origin.lat, lon: origin.lon },
-      destination: { lat: destination.lat, lon: destination.lon },
-      departure: leaveAt,
+      origin: { lat: from.lat, lon: from.lon },
+      destination: { lat: to.lat, lon: to.lon },
+      // Untouched, the departure means "as soon as possible" and never slips into the past.
+      departure: departureEdited ? instant : notBeforeNow(instant),
       load_lb: load,
       interval_miles: interval,
     };
   }
 
-  function submit(next: PlanRequest | null, from = origin, to = destination) {
-    if (!next || !from || !to) {
-      setShowErrors(true);
-      return;
-    }
-    setShowErrors(false);
-    onPlan(next, { origin: from.label, destination: to.label });
+  function submit(from: Place | null, to: Place | null) {
+    const request = buildRequest(from, to);
+    setShowErrors(!request);
+    if (request && from && to) onPlan(request, { origin: from.label, destination: to.label });
   }
 
-  function onSubmit(event: FormEvent) {
-    event.preventDefault();
-    submit(request());
-  }
+  const prepare = useEffectEvent(() => {
+    const request = buildRequest(origin, destination);
+    if (request) onPrepare(request);
+  });
+  useEffect(() => {
+    if (!origin || !destination || timezone.isLoading) return;
+    const timer = setTimeout(() => prepare(), PREPARE_AFTER_MS);
+    return () => clearTimeout(timer);
+  }, [origin, destination, departure, zone, loadText, interval, timezone.isLoading]);
 
   function chooseInterval(miles: Interval) {
     setIntervalMiles(miles);
@@ -109,35 +113,27 @@ export function TripForm({ busy, onPlan, onResample }: TripFormProps) {
   function tryExample(example: (typeof EXAMPLES)[number]) {
     setOrigin(example.origin);
     setDestination(example.destination);
-    setDepartureEdited(false);
-    if (!loadValid) {
-      setShowErrors(true);
-      return;
-    }
-    submit(
-      {
-        origin: { lat: example.origin.lat, lon: example.origin.lon },
-        destination: { lat: example.destination.lat, lon: example.destination.lon },
-        departure: new Date().toISOString(), // leave now
-        load_lb: load,
-        interval_miles: interval,
-      },
-      example.origin,
-      example.destination,
-    );
+    submit(example.origin, example.destination);
   }
 
   const city = origin?.label.split(",")[0];
   const zoneName = zoneAbbreviation(zone);
-  let zoneLabel = `Your time zone (${zoneName}) until you pick an origin`;
+  let zoneLabel = `Your time zone (${zoneName})`;
   if (city && timezone.data) zoneLabel = `Local time in ${city} (${zoneName})`;
   else if (city && timezone.isError)
-    zoneLabel = `Your time zone (${zoneName}): ${city}'s is unavailable`;
-  else if (city) zoneLabel = `Looking up the time zone in ${city}…`;
+    zoneLabel = `Your time zone (${zoneName}); ${city}'s is unknown`;
+  else if (city) zoneLabel = `Looking up the time in ${city}…`;
 
   return (
-    <form onSubmit={onSubmit} className="space-y-4" noValidate>
-      <div className="space-y-2">
+    <form
+      onSubmit={(event: FormEvent) => {
+        event.preventDefault();
+        submit(origin, destination);
+      }}
+      className="space-y-3"
+      noValidate
+    >
+      <div className="relative space-y-2">
         <PlaceInput
           label="Origin"
           value={origin}
@@ -145,19 +141,17 @@ export function TripForm({ busy, onPlan, onResample }: TripFormProps) {
           placeholder="City or address, e.g. Denver, CO"
           invalid={showErrors && !origin}
         />
-        <div className="flex justify-end">
-          <button
-            type="button"
-            onClick={() => {
-              setOrigin(destination);
-              setDestination(origin);
-            }}
-            className="rounded-md px-2 py-0.5 text-xs text-slate-500 hover:bg-slate-100 hover:text-slate-800"
-            aria-label="Swap origin and destination"
-          >
-            ⇅ Swap
-          </button>
-        </div>
+        <button
+          type="button"
+          onClick={() => {
+            setOrigin(destination);
+            setDestination(origin);
+          }}
+          className="absolute top-[3.6rem] right-0 z-10 rounded-md px-1.5 text-xs text-slate-500 hover:text-slate-900"
+          aria-label="Swap origin and destination"
+        >
+          ⇅ Swap
+        </button>
         <PlaceInput
           label="Destination"
           value={destination}
@@ -170,40 +164,40 @@ export function TripForm({ busy, onPlan, onResample }: TripFormProps) {
         )}
       </div>
 
-      <div>
-        <div className="mb-1 flex items-baseline justify-between">
-          <label htmlFor="departure" className="text-xs font-medium text-slate-600">
-            Departure
-          </label>
-          <button
-            type="button"
-            onClick={() => {
-              setDeparture(DateTime.now().setZone(zone).toFormat("yyyy-LL-dd'T'HH:mm"));
+      <div className="grid grid-cols-[1.4fr_1fr] gap-3">
+        <div>
+          <div className="mb-1 flex items-baseline justify-between">
+            <label htmlFor="departure" className={LABEL}>
+              Departure
+            </label>
+            <button
+              type="button"
+              onClick={() => {
+                setDeparture(wallClock(zone));
+                setDepartureEdited(false);
+              }}
+              className="text-xs text-sky-700 hover:underline"
+            >
+              Leave now
+            </button>
+          </div>
+          <input
+            id="departure"
+            type="datetime-local"
+            value={departure}
+            onChange={(event) => {
+              setDeparture(event.target.value);
               setDepartureEdited(true);
             }}
-            className="text-xs text-sky-700 hover:underline"
-          >
-            Leave now
-          </button>
+            className={`${FIELD} border-slate-300`}
+          />
+          <p className="mt-1 text-[11px] leading-tight text-slate-500">{zoneLabel}</p>
         </div>
-        <input
-          id="departure"
-          type="datetime-local"
-          value={departure}
-          onChange={(event) => {
-            setDeparture(event.target.value);
-            setDepartureEdited(true);
-          }}
-          className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 shadow-xs outline-none focus:border-sky-500 focus:ring-2 focus:ring-sky-500/20"
-        />
-        <p className="mt-1 text-xs text-slate-500">{zoneLabel}</p>
-      </div>
 
-      <div>
-        <label htmlFor="load" className="mb-1 block text-xs font-medium text-slate-600">
-          Load weight
-        </label>
-        <div className="relative">
+        <div>
+          <label htmlFor="load" className={`mb-1 block ${LABEL}`}>
+            Load (lb)
+          </label>
           <input
             id="load"
             type="number"
@@ -214,40 +208,37 @@ export function TripForm({ busy, onPlan, onResample }: TripFormProps) {
             value={loadText}
             onChange={(event) => setLoadText(event.target.value)}
             aria-invalid={!loadValid || undefined}
-            className={`w-full rounded-lg border bg-white px-3 py-2 pr-10 text-sm text-slate-900 shadow-xs outline-none focus:border-sky-500 focus:ring-2 focus:ring-sky-500/20 ${
-              loadValid ? "border-slate-300" : "border-red-400"
-            }`}
+            className={`${FIELD} ${loadValid ? "border-slate-300" : "border-red-400"}`}
           />
-          <span className="pointer-events-none absolute inset-y-0 right-3 grid place-items-center text-xs text-slate-400">
-            lb
-          </span>
+          <div className="mt-1 flex gap-1">
+            {LOAD_PRESETS.map((preset) => (
+              <button
+                key={preset}
+                type="button"
+                onClick={() => setLoadText(String(preset))}
+                aria-pressed={load === preset}
+                title={formatPounds(preset)}
+                className={`flex-1 rounded-full border px-1 text-[11px] ${
+                  load === preset
+                    ? "border-slate-800 bg-slate-800 text-white"
+                    : "border-slate-300 text-slate-600 hover:border-slate-400"
+                }`}
+              >
+                {preset / 1000}k
+              </button>
+            ))}
+          </div>
         </div>
-        <div className="mt-1.5 flex flex-wrap gap-1.5">
-          {LOAD_PRESETS.map((preset) => (
-            <button
-              key={preset}
-              type="button"
-              onClick={() => setLoadText(String(preset))}
-              className={`rounded-full border px-2 py-0.5 text-xs ${
-                load === preset
-                  ? "border-slate-800 bg-slate-800 text-white"
-                  : "border-slate-300 text-slate-600 hover:border-slate-400"
-              }`}
-            >
-              {formatPounds(preset)}
-            </button>
-          ))}
-        </div>
-        {!loadValid && (
-          <p className="mt-1 text-xs text-red-600">
-            Enter a load between 0 and {formatPounds(MAX_LOAD_LB)}.
-          </p>
-        )}
       </div>
+      {!loadValid && (
+        <p className="text-xs text-red-600">
+          Enter a load between 0 and {formatPounds(MAX_LOAD_LB)}.
+        </p>
+      )}
 
-      <fieldset>
-        <legend className="mb-1 text-xs font-medium text-slate-600">Check the weather every</legend>
-        <div className="grid grid-cols-3 rounded-lg bg-slate-100 p-0.5" role="radiogroup">
+      <fieldset className="flex items-center gap-3">
+        <legend className={`float-left ${LABEL}`}>Weather every</legend>
+        <div className="grid flex-1 grid-cols-3 rounded-lg bg-slate-100 p-0.5" role="radiogroup">
           {INTERVALS.map((miles) => (
             <button
               key={miles}
@@ -255,7 +246,7 @@ export function TripForm({ busy, onPlan, onResample }: TripFormProps) {
               role="radio"
               aria-checked={interval === miles}
               onClick={() => chooseInterval(miles)}
-              className={`rounded-md py-1.5 text-sm transition ${
+              className={`rounded-md py-1 text-sm transition ${
                 interval === miles
                   ? "bg-white font-medium text-slate-900 shadow-sm"
                   : "text-slate-600 hover:text-slate-900"
@@ -275,21 +266,19 @@ export function TripForm({ busy, onPlan, onResample }: TripFormProps) {
         {busy ? "Planning…" : "Find the safest route"}
       </button>
 
-      <div>
-        <p className="mb-1.5 text-xs text-slate-500">Or try a trip:</p>
-        <div className="flex flex-wrap gap-1.5">
-          {EXAMPLES.map((example) => (
-            <button
-              key={example.name}
-              type="button"
-              disabled={busy}
-              onClick={() => tryExample(example)}
-              className="rounded-full border border-slate-300 px-2.5 py-1 text-xs text-slate-700 hover:border-slate-400 hover:bg-slate-50 disabled:opacity-60"
-            >
-              {example.name}
-            </button>
-          ))}
-        </div>
+      <div className="flex flex-wrap items-center gap-1.5">
+        <span className="text-xs text-slate-500">Try:</span>
+        {EXAMPLES.map((example) => (
+          <button
+            key={example.name}
+            type="button"
+            disabled={busy}
+            onClick={() => tryExample(example)}
+            className="rounded-full border border-slate-300 px-2 py-0.5 text-xs text-slate-700 hover:border-slate-400 hover:bg-slate-50 disabled:opacity-60"
+          >
+            {example.name}
+          </button>
+        ))}
       </div>
     </form>
   );

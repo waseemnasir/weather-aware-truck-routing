@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Protocol
 
 from django.core.cache.backends.base import BaseCache
@@ -20,6 +20,7 @@ from planner.services.routing import WANTED_ROUTES, Router, find_routes
 ROUTE_NAMES = "ABCDEFGH"
 ROUTE_CACHE_TTL_S = 10 * 60
 DEPARTURE_BUCKET_S = 15 * 60  # departures within the same quarter hour share routes
+HEATMAP_SPAN = timedelta(hours=48)
 
 
 class Weather(Protocol):
@@ -72,10 +73,10 @@ def plan_trip(
     routes = trip_routes(trip, router, route_cache)
     placed = [place_checkpoints(route, trip.departure, trip.interval_miles) for route in routes]
     everything = [checkpoint for checkpoints in placed for checkpoint in checkpoints]
-    # One batched weather lookup for every checkpoint of every route.
-    forecasts = iter(
-        weather.hourly_forecasts([c.position for c in everything], max(c.eta for c in everything))
-    )
+    # One batched weather lookup for every checkpoint of every route. It reaches as far as
+    # the heatmap, which shows the same checkpoints and then finds them in the cache.
+    until = max(trip.departure + HEATMAP_SPAN, *(c.eta for c in everything))
+    forecasts = iter(weather.hourly_forecasts([c.position for c in everything], until))
 
     plans = []
     for name, route, checkpoints in zip(ROUTE_NAMES, routes, placed, strict=False):

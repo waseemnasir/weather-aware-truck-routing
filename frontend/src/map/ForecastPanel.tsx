@@ -71,8 +71,8 @@ export function ForecastPanel({
     return () => removeHeatmapLayer(map);
   }, [map, painter]);
   useEffect(() => {
-    if (painter) showFrame(map, painter, metric, hour);
-  }, [map, painter, metric, hour]);
+    if (painter) showFrame(map, painter, metric, hour, playing);
+  }, [map, painter, metric, hour, playing]);
   useEffect(() => {
     if (painter) setHeatmapVisible(map, visible);
   }, [map, painter, visible]);

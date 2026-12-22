@@ -3,68 +3,101 @@ import type { HeatmapData } from "../api/types";
 import { HeatmapField, SEVERITY_RAMP } from "./heatmap";
 import { RISK_COLOR, RISK_LEVELS } from "./risk";
 
-/** A 4 x 3 grid with two active cells side by side in the middle row; 2 hours of data. */
-function forecast(overall: number[]): HeatmapData {
-  const zeros = overall.map(() => 0);
+const GRID: [number, number][] = [-1.5, -0.5, 0.5, 1.5].flatMap((lat) =>
+  [-1.5, -0.5, 0.5, 1.5].map((lon): [number, number] => [lon, lat]),
+);
+const CHECKPOINT: [number, number] = [0.12, -0.08]; // between the points of the grid
+const STORM = GRID.length; // the checkpoint's index
+
+/**
+ * A calm 4 x 4 grid, one degree apart, with a thunderstorm over one checkpoint between
+ * its points. The truck leaves at 15:30, so hour 0 is halfway through the first clock hour.
+ */
+function forecast(rainAtCheckpoint: number[], windEverywhere = [0, 0, 0]): HeatmapData {
+  const points = [...GRID, CHECKPOINT];
+  const hours = [0, 1, 2];
+  const table = (size: number, perLevel: number) =>
+    Array.from({ length: size }, (_, i) => Math.min(4.99, i / perLevel));
   return {
-    departure: "2026-12-22T15:00:00Z",
-    hours: 2,
-    steps_per_level: 20,
-    cols: 4,
-    rows: 3,
-    bounds: { west: -2, south: -1.5, east: 2, north: 1.5 },
-    cells: [5, 6],
-    metrics: { overall, wind: zeros, rain: zeros, snow: zeros },
+    departure: "2026-12-22T15:30:00Z",
+    hours: 1,
+    first_hour: "2026-12-22T15:00:00Z",
+    cell_deg: 1,
+    bounds: { west: -4, south: -4, east: 4, north: 4 },
+    points,
+    wind: hours.flatMap((h) => points.map(() => windEverywhere[h]!)),
+    rain: hours.flatMap((h) => points.map((_, i) => (i === STORM ? rainAtCheckpoint[h]! : 0))),
+    snow: hours.flatMap(() => points.map(() => 0)),
+    severity: { wind: table(801, 100), rain: table(201, 20), snow: table(501, 100) },
   };
 }
 
-function pixel(field: HeatmapField, rgba: Uint8ClampedArray, col: number, row: number): number[] {
-  const x = Math.floor(((col + 0.5) * field.width) / 4);
-  const y = Math.floor(((row + 0.5) * field.height) / 3);
-  return [...rgba.slice((y * field.width + x) * 4, (y * field.width + x) * 4 + 4)];
+function pixelAt(field: HeatmapField, rgba: Uint8ClampedArray, [lon, lat]: [number, number]) {
+  // Near the equator Web Mercator is as good as flat.
+  const x = Math.floor(((lon + 4) / 8) * field.width);
+  const y = Math.floor(((4 - lat) / 8) * field.height);
+  const [r, g, b, alpha] = rgba.slice((y * field.width + x) * 4);
+  const color = "#" + [r, g, b].map((part) => part!.toString(16).padStart(2, "0")).join("");
+  return { color, alpha: alpha! };
 }
 
-function hex([r, g, b]: number[]): string {
-  return `#${[r, g, b].map((part) => part!.toString(16).padStart(2, "0")).join("")}`;
+function painted(data: HeatmapData, hour: number, smooth = false) {
+  const field = new HeatmapField(data);
+  const rgba = new Uint8ClampedArray(field.width * field.height * 4);
+  field.paint("overall", hour, rgba, smooth);
+  return (place: [number, number]) => pixelAt(field, rgba, place);
 }
 
 describe("SEVERITY_RAMP", () => {
   it("shows the middle of every level in its legend colour", () => {
     RISK_LEVELS.forEach((level, i) => {
-      const step = (i + 0.5) * 100 * 4;
-      expect(hex([...SEVERITY_RAMP.slice(step, step + 3)])).toBe(RISK_COLOR[level]);
+      const [r, g, b] = SEVERITY_RAMP.slice((i + 0.5) * 100 * 4);
+      const color = "#" + [r, g, b].map((part) => part!.toString(16).padStart(2, "0")).join("");
+      expect(color).toBe(RISK_COLOR[level]);
     });
   });
 });
 
 describe("HeatmapField", () => {
-  it("blends between hours", () => {
-    const field = new HeatmapField(forecast([0, 20, 40, 60, 80, 80]));
-    expect([...field.severitiesAt("overall", 0)]).toEqual([0, 1]);
-    expect([...field.severitiesAt("overall", 0.5)]).toEqual([1, 2]);
-    expect([...field.severitiesAt("overall", 2)]).toEqual([4, 4]);
-    expect([...field.severitiesAt("overall", 99)]).toEqual([4, 4]); // clamped to the last hour
+  it("shows a storm over a checkpoint that lies between the grid's points", () => {
+    const at = painted(forecast([70, 70, 70]), 0); // severity 3.5
+    expect(at(CHECKPOINT).color).toBe(RISK_COLOR.severe);
+    expect(at([1.5, 1.5]).color).toBe(RISK_COLOR.low);
   });
 
-  it("paints cells in their level's colour and leaves the rest of the map clear", () => {
-    const field = new HeatmapField(forecast([30, 70, 30, 70, 30, 70])); // 1.5 and 3.5
-    const rgba = new Uint8ClampedArray(field.width * field.height * 4);
-    field.paint("overall", 1, rgba);
-    // Pixels are a hair off the exact cell centre, so allow for a little blending.
-    const [left, right] = [pixel(field, rgba, 1, 1), pixel(field, rgba, 2, 1)];
-    expect(hex(left)).toBe(RISK_COLOR.moderate);
-    expect(hex(right)).toBe(RISK_COLOR.severe);
-    expect(left[3]).toBeGreaterThan(100);
-    expect(pixel(field, rgba, 0, 0)[3]).toBe(0);
-    expect(pixel(field, rgba, 3, 2)[3]).toBe(0);
+  it("keeps rain to its clock hour, like the checkpoints do", () => {
+    // Dry from 15:00, a downpour from 16:00: hour 0.4 is 15:54, hour 0.6 is 16:06.
+    const storm = forecast([0, 70, 70]);
+    expect(painted(storm, 0.4)(CHECKPOINT).color).toBe(RISK_COLOR.low);
+    expect(painted(storm, 0.6)(CHECKPOINT).color).toBe(RISK_COLOR.severe);
   });
 
-  it("leaves cells without a forecast clear", () => {
-    const field = new HeatmapField(forecast([-1, -1, 20, 20, 20, 20]));
-    const rgba = new Uint8ClampedArray(field.width * field.height * 4);
-    field.paint("overall", 0, rgba);
-    expect(rgba.every((value) => value === 0)).toBe(true);
-    field.paint("overall", 1, rgba); // an hour later there is one
-    expect(pixel(field, rgba, 1, 1)[3]).toBeGreaterThan(100);
+  it("lets rain glide between hours during playback", () => {
+    const field = new HeatmapField(forecast([0, 70, 70]));
+    expect(field.severitiesAt("rain", 0, true)[STORM]).toBeCloseTo(3.5 / 2);
+    expect(field.severitiesAt("rain", 0)[STORM]).toBe(0);
+  });
+
+  it("moves the wind gradually from hour to hour", () => {
+    const field = new HeatmapField(forecast([0, 0, 0], [100, 300, 300])); // 1.0, then 3.0
+    expect(field.severitiesAt("wind", 0)[0]).toBeCloseTo(2);
+    expect(field.severitiesAt("rain", 0)[0]).toBe(0);
+    expect(field.severitiesAt("overall", 0)[0]).toBeCloseTo(2);
+  });
+
+  it("fades out beyond the corridor", () => {
+    const at = painted(forecast([0, 0, 0], [350, 350, 350]), 0);
+    expect(at([0, 0]).alpha).toBeGreaterThan(150);
+    expect(at([2.6, 0]).alpha).toBeLessThan(at([0, 0]).alpha);
+    expect(at([3.8, 3.8]).alpha).toBe(0);
+  });
+
+  it("leaves out points without a forecast", () => {
+    const data = forecast([-1, 70, 70]);
+    expect(painted(data, 0)(CHECKPOINT).color).toBe(RISK_COLOR.low); // from its neighbours
+    data.wind.fill(-1);
+    data.rain.fill(-1);
+    data.snow.fill(-1);
+    expect(painted(data, 0)(CHECKPOINT).alpha).toBe(0);
   });
 });

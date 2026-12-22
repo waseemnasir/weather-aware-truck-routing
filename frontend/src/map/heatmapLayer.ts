@@ -20,8 +20,8 @@ export class HeatmapPainter {
     this.image = new ImageData(this.field.width, this.field.height);
   }
 
-  paint(metric: HeatmapMetric, hour: number): void {
-    this.field.paint(metric, hour, this.image.data);
+  paint(metric: HeatmapMetric, hour: number, smooth: boolean): void {
+    this.field.paint(metric, hour, this.image.data, smooth);
     this.canvas.getContext("2d")?.putImageData(this.image, 0, 0);
   }
 }
@@ -59,8 +59,9 @@ export function showFrame(
   painter: HeatmapPainter,
   metric: HeatmapMetric,
   hour: number,
+  smooth: boolean,
 ): void {
-  painter.paint(metric, hour);
+  painter.paint(metric, hour, smooth);
   const source = map.getSource<CanvasSource>(HEATMAP);
   source?.play();
   source?.pause();

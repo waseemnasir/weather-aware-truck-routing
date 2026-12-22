@@ -7,12 +7,16 @@ export const BROWSER_ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone;
 
 /**
  * Wall-clock time from a datetime-local input, read in `zone` (the origin's time
- * zone), as an ISO instant with its offset: "2026-12-22T08:00" in Denver becomes
- * "2026-12-22T08:00:00-07:00".
+ * zone), as an instant in UTC: "2026-12-22T08:00" in Denver is "2026-12-22T15:00:00.000Z".
  */
 export function localToInstant(local: string, zone: string): string | null {
   const moment = DateTime.fromISO(local, { zone });
-  return moment.isValid ? moment.toISO({ suppressMilliseconds: true }) : null;
+  return moment.isValid ? moment.toJSDate().toISOString() : null;
+}
+
+/** What the clock on the wall in `zone` shows, for a datetime-local input. */
+export function wallClock(zone: string, at: DateTime = DateTime.now()): string {
+  return at.setZone(zone).toFormat(INPUT_FORMAT);
 }
 
 /** The moment itself, or the present if it has already passed. */

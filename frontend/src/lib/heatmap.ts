@@ -48,108 +48,188 @@ const RAMP_RGB = Uint32Array.from(
     SEVERITY_RAMP[i * 4]! | (SEVERITY_RAMP[i * 4 + 1]! << 8) | (SEVERITY_RAMP[i * 4 + 2]! << 16),
 );
 
+const HOUR_MS = 3_600_000;
+// Distances between a pixel and the forecast points around it, in grid cells.
+const REACH = 1.6; // points farther away do not count
+const FADE_FROM = 0.8; // the corridor starts to fade this far from its nearest point,
+const FADE_TO = 1.5; // and is gone here
+
+/** Web Mercator, from 0 to 1: the map's own projection, so the image lines up with it. */
+function mercator([lon, lat]: [number, number]): [number, number] {
+  const y = Math.asinh(Math.tan((lat * Math.PI) / 180)) / Math.PI;
+  return [(lon + 180) / 360, (1 - y) / 2];
+}
+
 /**
- * The forecast grid, ready to paint at any moment.
+ * The forecast, ready to paint at any moment.
  *
- * Which cells a pixel lies between never changes, so it is worked out once.
- * Painting a frame is then four multiplications and one write per pixel, which
- * is what lets the time slider keep up with the hand.
+ * Every pixel is a weighted average of the points around it. The weight grows without
+ * limit towards a point, so the colour at a checkpoint is exactly the checkpoint's own.
+ * The weights never change and are worked out once; painting a frame is then a few
+ * multiplications per pixel, which lets the time slider keep up with the hand.
  */
 export class HeatmapField {
   readonly width: number;
   readonly height: number;
   private readonly data: HeatmapData;
-  // Per cell, at the hour being painted. One extra slot stands for "outside the corridor".
-  private readonly severities: Float32Array;
-  private readonly pixels: Uint32Array; // the pixels with at least one cell nearby
-  private readonly corners: Uint16Array; // the four cells around each of those pixels
-  private readonly weights: Float32Array; // how much each of the four counts; they add up to 1
+  private readonly readings: { wind: Int16Array; rain: Int16Array; snow: Int16Array };
+  private readonly lead: number; // hours from the first forecast hour to the departure
+  private readonly severities: Float32Array; // per point, at the moment being painted
+  private readonly pixels: Uint32Array; // the pixels inside the corridor
   private readonly fade: Float32Array; // 1 inside the corridor, falling to 0 at its edge
+  // The points around pixel p are entries starts[p] to starts[p + 1] of these two lists.
+  private readonly starts: Uint32Array;
+  private readonly neighbors: Uint16Array;
+  private readonly weights: Float32Array;
 
   constructor(data: HeatmapData) {
     this.data = data;
-    this.width = data.cols * PIXELS_PER_CELL;
-    this.height = data.rows * PIXELS_PER_CELL;
-    this.severities = new Float32Array(data.cells.length + 1);
+    this.readings = {
+      wind: Int16Array.from(data.wind),
+      rain: Int16Array.from(data.rain),
+      snow: Int16Array.from(data.snow),
+    };
+    this.lead = (Date.parse(data.departure) - Date.parse(data.first_hour)) / HOUR_MS;
+    this.severities = new Float32Array(data.points.length);
 
-    // Slot of every grid cell, with a border so pixels at the rim have four neighbours too.
-    const outside = data.cells.length;
-    const stride = data.cols + 2;
-    const slots = new Uint16Array(stride * (data.rows + 2)).fill(outside);
-    data.cells.forEach((cell, slot) => {
-      slots[(Math.floor(cell / data.cols) + 1) * stride + (cell % data.cols) + 1] = slot;
+    const { west, north, east, south } = data.bounds;
+    const [left, top] = mercator([west, north]);
+    const [right, bottom] = mercator([east, south]);
+    const cell = data.cell_deg / 360;
+    const cols = Math.round((right - left) / cell);
+    const rows = Math.round((bottom - top) / cell);
+    this.width = cols * PIXELS_PER_CELL;
+    this.height = rows * PIXELS_PER_CELL;
+
+    // Positions in cells from the top left, and which points lie in each cell.
+    const places = data.points.map((point) => {
+      const [x, y] = mercator(point);
+      return { x: (x - left) / cell, y: (y - top) / cell };
     });
+    const inCell: number[][] = Array.from({ length: cols * rows }, () => []);
+    places.forEach(({ x, y }, point) => inCell[Math.floor(y) * cols + Math.floor(x)]?.push(point));
 
     const pixels: number[] = [];
-    const corners: number[] = [];
-    const weights: number[] = [];
     const fade: number[] = [];
-    for (let y = 0; y < this.height; y++) {
-      const gridY = (y + 0.5) / PIXELS_PER_CELL + 0.5; // cell centres sit on whole numbers
-      const down = gridY % 1;
-      for (let x = 0; x < this.width; x++) {
-        const gridX = (x + 0.5) / PIXELS_PER_CELL + 0.5;
-        const right = gridX % 1;
-        const corner = Math.floor(gridY) * stride + Math.floor(gridX);
-        const cells = [corner, corner + 1, corner + stride, corner + stride + 1].map(
-          (index) => slots[index]!,
-        );
-        const shares = [
-          (1 - down) * (1 - right),
-          (1 - down) * right,
-          down * (1 - right),
-          down * right,
-        ].map((share, i) => (cells[i] === outside ? 0 : share));
-        const covered = shares.reduce((sum, share) => sum + share, 0);
-        if (covered === 0) continue;
-        pixels.push(y * this.width + x);
-        corners.push(...cells);
-        weights.push(...shares.map((share) => share / covered));
-        fade.push(covered * covered * (3 - 2 * covered));
+    const starts: number[] = [0];
+    const neighbors: number[] = [];
+    const weights: number[] = [];
+    for (let row = 0; row < rows; row++) {
+      for (let col = 0; col < cols; col++) {
+        const nearby: number[] = [];
+        for (let r = Math.max(0, row - 2); r <= Math.min(rows - 1, row + 2); r++) {
+          for (let c = Math.max(0, col - 2); c <= Math.min(cols - 1, col + 2); c++) {
+            nearby.push(...inCell[r * cols + c]!);
+          }
+        }
+        if (nearby.length === 0) continue;
+        for (let py = 0; py < PIXELS_PER_CELL; py++) {
+          const y = row + (py + 0.5) / PIXELS_PER_CELL;
+          for (let px = 0; px < PIXELS_PER_CELL; px++) {
+            const x = col + (px + 0.5) / PIXELS_PER_CELL;
+            let nearest = Infinity;
+            let total = 0;
+            const first = weights.length;
+            for (const point of nearby) {
+              const place = places[point]!;
+              const distance = Math.hypot(place.x - x, place.y - y);
+              if (distance >= REACH) continue;
+              nearest = Math.min(nearest, distance);
+              // Franke and Little's weights: huge up close, fading to nothing at REACH.
+              const weight = ((REACH - distance) / (REACH * Math.max(distance, 0.02))) ** 2;
+              neighbors.push(point);
+              weights.push(weight);
+              total += weight;
+            }
+            const outside = Math.min(1, Math.max(0, (nearest - FADE_FROM) / (FADE_TO - FADE_FROM)));
+            if (outside === 1) {
+              neighbors.length = weights.length = first;
+              continue;
+            }
+            for (let i = first; i < weights.length; i++) weights[i]! /= total;
+            pixels.push((row * PIXELS_PER_CELL + py) * this.width + col * PIXELS_PER_CELL + px);
+            fade.push(1 - outside * outside * (3 - 2 * outside));
+            starts.push(weights.length);
+          }
+        }
       }
     }
     this.pixels = Uint32Array.from(pixels);
-    this.corners = Uint16Array.from(corners);
-    this.weights = Float32Array.from(weights);
     this.fade = Float32Array.from(fade);
+    this.starts = Uint32Array.from(starts);
+    this.neighbors = Uint16Array.from(neighbors);
+    this.weights = Float32Array.from(weights);
   }
 
-  /** Severity of each cell at a (fractional) hour after departure; NaN = no forecast. */
-  severitiesAt(metric: HeatmapMetric, hour: number): Float32Array {
-    const { cells, hours, steps_per_level: steps, metrics } = this.data;
-    const clamped = Math.min(Math.max(hour, 0), hours);
-    const before = Math.floor(clamped);
-    const after = Math.min(before + 1, hours);
-    const share = clamped - before;
-    const values = metrics[metric];
-    for (let slot = 0; slot < cells.length; slot++) {
-      const a = values[before * cells.length + slot]!;
-      const b = values[after * cells.length + slot]!;
-      // Without a forecast on one side there is nothing to blend: take the nearer hour.
-      const value = a < 0 || b < 0 ? (share < 0.5 ? a : b) : a + (b - a) * share;
-      this.severities[slot] = value < 0 ? NaN : value / steps;
+  /**
+   * Severity at each point, `hour` hours after departure; NaN = no forecast.
+   *
+   * It follows the checkpoints' rule: wind moves gradually from hour to hour, rain and
+   * snow are whatever falls during the clock hour. For playback, `smooth` lets rain and
+   * snow glide as well, so the animation does not jump every time the clock strikes.
+   */
+  severitiesAt(metric: HeatmapMetric, hour: number, smooth = false): Float32Array {
+    const { severity, points } = this.data;
+    const { wind, rain, snow } = this.readings;
+    const count = points.length;
+    const lastHour = wind.length / count - 1;
+    const since = Math.min(Math.max(hour + this.lead, 0), lastHour);
+    const now = Math.floor(since);
+    const share = since - now;
+    const here = now * count;
+    const next = Math.min(now + 1, lastHour) * count;
+
+    const falling = (values: Int16Array, table: number[], point: number): number => {
+      const current = lookUp(table, values[here + point]!);
+      if (!smooth) return current;
+      const later = lookUp(table, values[next + point]!);
+      return Number.isNaN(later) ? current : current + (later - current) * share;
+    };
+    for (let point = 0; point < count; point++) {
+      let worst = -1;
+      if (metric === "overall" || metric === "wind") {
+        const from = wind[here + point]!;
+        const to = wind[next + point]!;
+        worst = lookUp(severity.wind, from < 0 || to < 0 ? from : from + (to - from) * share);
+      }
+      if (metric === "overall" || metric === "rain") {
+        worst = Math.max(worst, falling(rain, severity.rain, point));
+      }
+      if (metric === "overall" || metric === "snow") {
+        worst = Math.max(worst, falling(snow, severity.snow, point));
+      }
+      this.severities[point] = worst;
     }
-    return this.severities.subarray(0, cells.length);
+    return this.severities;
   }
 
   /** Paints the corridor into RGBA pixels (width x height); everything else stays clear. */
-  paint(metric: HeatmapMetric, hour: number, rgba: Uint8ClampedArray): void {
-    this.severitiesAt(metric, hour);
-    const { severities, corners, weights, pixels, fade } = this;
+  paint(metric: HeatmapMetric, hour: number, rgba: Uint8ClampedArray, smooth = false): void {
+    const severities = this.severitiesAt(metric, hour, smooth);
+    const { pixels, fade, starts, neighbors, weights } = this;
     const out = new Uint32Array(rgba.buffer, rgba.byteOffset, rgba.length / 4);
-    for (let p = 0, i = 0; p < pixels.length; p++, i += 4) {
-      const severity =
-        severities[corners[i]!]! * weights[i]! +
-        severities[corners[i + 1]!]! * weights[i + 1]! +
-        severities[corners[i + 2]!]! * weights[i + 2]! +
-        severities[corners[i + 3]!]! * weights[i + 3]!;
-      if (!(severity >= 0)) {
-        out[pixels[p]!] = 0; // next to a cell without a forecast
+    for (let p = 0; p < pixels.length; p++) {
+      let sum = 0;
+      let known = 0;
+      for (let i = starts[p]!; i < starts[p + 1]!; i++) {
+        const severity = severities[neighbors[i]!]!;
+        if (severity >= 0) {
+          sum += severity * weights[i]!;
+          known += weights[i]!;
+        }
+      }
+      if (known === 0) {
+        out[pixels[p]!] = 0; // no forecast around here
         continue;
       }
-      const step = Math.round((severity / TOP_SEVERITY) * RAMP_STEPS);
+      const step = Math.round((sum / known / TOP_SEVERITY) * RAMP_STEPS);
       const alpha = Math.round(SEVERITY_RAMP[step * 4 + 3]! * fade[p]!);
       out[pixels[p]!] = RAMP_RGB[step]! | (alpha << 24);
     }
   }
+}
+
+/** Severity of a reading; readings beyond the table are as severe as its last entry. */
+function lookUp(table: number[], reading: number): number {
+  return reading < 0 ? NaN : table[Math.min(Math.round(reading), table.length - 1)]!;
 }

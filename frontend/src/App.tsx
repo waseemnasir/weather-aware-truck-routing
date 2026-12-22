@@ -1,9 +1,10 @@
 import { Suspense, lazy, useEffect, useState } from "react";
 import { wakeServer } from "./api/client";
-import { usePlan } from "./api/queries";
+import { usePlan, usePreparePlan } from "./api/queries";
 import type { CheckpointRef, PlanRequest } from "./api/types";
 import { CheckpointTable } from "./components/CheckpointTable";
 import { MapBoundary } from "./components/MapBoundary";
+import { PlanningNotice } from "./components/PlanningNotice";
 import { Recommendation, RouteCard } from "./components/Results";
 import { TripForm, type TripLabels } from "./components/TripForm";
 import { formatClock, formatPounds } from "./lib/format";
@@ -25,6 +26,7 @@ export function App() {
   const [labels, setLabels] = useState<TripLabels | null>(null);
   const planQuery = usePlan(request);
   const plan = planQuery.data;
+  const preparePlan = usePreparePlan();
 
   const [chosenRouteId, setChosenRouteId] = useState<string | null>(null);
   const [focused, setFocused] = useState<CheckpointRef | null>(null);
@@ -72,16 +74,20 @@ export function App() {
   return (
     <div className="flex h-dvh flex-col-reverse bg-slate-50 text-slate-900 lg:flex-row">
       <aside className="flex h-[55dvh] w-full shrink-0 flex-col overflow-y-auto border-slate-200 bg-white lg:h-full lg:w-[440px] lg:border-r">
-        <header className="border-b border-slate-100 px-5 pt-5 pb-4">
+        <header className="border-b border-slate-100 px-5 py-3">
           <h1 className="text-lg font-semibold tracking-tight">Weather-Aware Truck Routing</h1>
-          <p className="mt-0.5 text-sm text-slate-500">
-            Three truck routes, the weather at the truck's ETA every few miles, and the safest
-            choice.
+          <p className="text-xs text-slate-500">
+            Three truck routes, compared by the weather at the truck's ETA.
           </p>
         </header>
 
-        <div className="space-y-5 px-5 py-4">
-          <TripForm busy={planQuery.isFetching} onPlan={handlePlan} onResample={resample} />
+        <div className="space-y-4 px-5 py-3">
+          <TripForm
+            busy={planQuery.isFetching}
+            onPlan={handlePlan}
+            onResample={resample}
+            onPrepare={preparePlan}
+          />
 
           {planQuery.isError && (
             <div
@@ -169,11 +175,7 @@ export function App() {
             />
           </Suspense>
         </MapBoundary>
-        {planQuery.isFetching && (
-          <div className="absolute top-3 left-1/2 -translate-x-1/2 rounded-full bg-slate-900/90 px-4 py-1.5 text-sm text-white shadow-lg">
-            Finding truck routes and checking the weather at each checkpoint…
-          </div>
-        )}
+        {planQuery.isFetching && <PlanningNotice />}
         {!plan && !planQuery.isFetching && (
           <div className="pointer-events-none absolute inset-x-0 top-6 mx-auto w-fit rounded-full bg-white/90 px-4 py-1.5 text-sm text-slate-600 shadow">
             Pick an origin and a destination to compare three truck routes.

@@ -1,4 +1,4 @@
-import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { keepPreviousData, queryOptions, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useDebouncedValue } from "../hooks/useDebouncedValue";
 import { ApiError, api } from "./client";
 import type { HeatmapData, Place, Plan, PlanRequest, TimezoneInfo } from "./types";
@@ -18,7 +18,7 @@ export function usePlaceSuggestions(text: string, enabled: boolean) {
       api<{ results: Place[] }>(`/api/geocode?q=${encodeURIComponent(query)}`, { signal }).then(
         (data) => data.results,
       ),
-    enabled: enabled && query.length >= 2,
+    enabled: enabled && query.length >= 3,
     staleTime: Infinity,
     placeholderData: keepPreviousData,
     retry: false,
@@ -36,31 +36,46 @@ export function useTimezone(place: Place | null) {
   });
 }
 
-export function usePlan(request: PlanRequest | null) {
-  return useQuery<Plan>({
+function planOptions(request: PlanRequest | null) {
+  return queryOptions<Plan>({
     queryKey: ["plan", request],
     queryFn: ({ signal }) =>
       api<Plan>("/api/plan", { method: "POST", body: JSON.stringify(request), signal }),
-    enabled: request !== null,
     staleTime: 5 * 60 * 1000,
-    // Keep the last plan on screen while a new one loads, so the map never blanks out.
-    placeholderData: keepPreviousData,
     retry: retryServerErrors,
   });
 }
 
+export function usePlan(request: PlanRequest | null) {
+  return useQuery({
+    ...planOptions(request),
+    enabled: request !== null,
+    // Keep the last plan on screen while a new one loads, so the map never blanks out.
+    placeholderData: keepPreviousData,
+  });
+}
+
+/**
+ * Starts planning before the button is pressed. Comparing long truck routes takes TomTom
+ * several seconds; by the time the driver has checked the form, the answer is often there.
+ */
+export function usePreparePlan(): (request: PlanRequest) => void {
+  const client = useQueryClient();
+  return (request) => void client.prefetchQuery(planOptions(request));
+}
+
 /**
  * The 48-hour forecast over the trip corridor. It waits for the plan (`ready`), whose
- * routes the server then reuses, and does not depend on the sampling interval.
+ * routes and checkpoint forecasts the server then reuses.
  */
 export function useHeatmap(request: PlanRequest, ready: boolean) {
-  const { origin, destination, departure, load_lb } = request;
   return useQuery<HeatmapData>({
-    queryKey: ["heatmap", { origin, destination, departure, load_lb }],
+    queryKey: ["heatmap", request],
     queryFn: ({ signal }) =>
       api<HeatmapData>("/api/heatmap", { method: "POST", body: JSON.stringify(request), signal }),
     enabled: ready,
     staleTime: 10 * 60 * 1000,
+    placeholderData: keepPreviousData, // no gap while the sampling changes
     retry: retryServerErrors,
   });
 }

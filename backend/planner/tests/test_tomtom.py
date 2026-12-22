@@ -8,9 +8,16 @@ import responses
 from django.core.cache.backends.locmem import LocMemCache
 
 from planner.domain.geo import LatLon
-from planner.services.tomtom import NoRouteFound, RoutingError, TomTomGeocoder, TomTomRouter
+from planner.services.tomtom import (
+    NoRouteFound,
+    RoutingError,
+    TomTomGeocoder,
+    TomTomRouter,
+    main_roads,
+)
 
 ROUTE_URL = re.compile(r"https://api\.tomtom\.com/routing/1/calculateRoute/.+/json")
+SEARCH_URL = re.compile(r"https://api\.tomtom\.com/search/2/search/.+\.json")
 GEOCODE_URL = re.compile(r"https://api\.tomtom\.com/search/2/geocode/.+\.json")
 NOW = datetime(2026, 12, 22, 12, 0, tzinfo=UTC)
 DALLAS = LatLon(32.7767, -96.7970)
@@ -94,6 +101,30 @@ def test_reads_geometry_timing_and_main_roads(mocked, router):
     assert len(route.polyline.points) == 3
     assert route.profile.elapsed_at(300_000) == pytest.approx(10_500)
     assert route.main_roads == ("I-35", "I-44")
+
+
+def test_timing_comes_from_the_finer_progress_points_when_present(mocked, router):
+    item = tt_route()
+    item["progress"] = [
+        {"pointIndex": 0, "distanceInMeters": 0, "travelTimeInSeconds": 0},
+        {"pointIndex": 1, "distanceInMeters": 100_000, "travelTimeInSeconds": 6_000},
+        {"pointIndex": 2, "distanceInMeters": 1_000_000, "travelTimeInSeconds": 36_000},
+    ]
+    mocked.add(responses.GET, ROUTE_URL, json={"routes": [item]})
+    (route,) = router.truck_routes(DALLAS, CHICAGO, departure=NOW, load_lb=0)
+    assert route.profile.elapsed_at(100_000) == 6_000
+    assert request_of(mocked.calls[0])[1]["extendedRouteRepresentation"] == [
+        "distance",
+        "travelTime",
+    ]
+
+
+def test_main_roads_are_listed_in_driving_order_without_compass_points():
+    steps = [("US-75 N", 0), ("I-44 E", 200), ("I-44 E", 500), ("Main St", 900), ("I-55 N", 910)]
+    instructions = [
+        {"routeOffsetInMeters": offset * 1_000, "roadNumbers": [road]} for road, offset in steps
+    ]
+    assert main_roads(instructions, 1_000_000) == ("US-75", "I-44", "I-55")  # Main St is too short
 
 
 def test_a_departure_about_now_is_sent_as_now(mocked, router):
@@ -180,7 +211,7 @@ def test_geocoder_suggests_places_as_the_user_types(mocked, geocoder):
         tt_place("Dallas, TX", 32.78, -96.8),  # the same label twice is shown once
         tt_place("Dallas Parkway, Plano, TX 75093", 33.0, -96.8, kind="Street"),
     ]
-    mocked.add(responses.GET, GEOCODE_URL, json={"results": results})
+    mocked.add(responses.GET, SEARCH_URL, json={"results": results})
 
     places = geocoder.search("  Dallas,   TX ")
 
@@ -189,18 +220,24 @@ def test_geocoder_suggests_places_as_the_user_types(mocked, geocoder):
         ("Dallas Parkway, Plano, TX 75093", "street"),
     ]
     path, q = request_of(mocked.calls[0])
-    assert path == "/search/2/geocode/Dallas%2C%20TX.json"
+    assert path == "/search/2/search/Dallas%2C%20TX.json"
     assert q["typeahead"] == ["true"]
     assert q["countrySet"] == ["US,CA"]
 
 
 def test_geocoder_answers_repeat_searches_from_the_cache(mocked, geocoder):
-    mocked.add(responses.GET, GEOCODE_URL, json={"results": [tt_place("Dallas, TX", 32.8, -96.8)]})
+    mocked.add(responses.GET, SEARCH_URL, json={"results": [tt_place("Dallas, TX", 32.8, -96.8)]})
     geocoder.search("dallas")
     geocoder.search("Dallas")
     assert len(mocked.calls) == 1
 
 
-def test_geocoder_waits_for_two_letters(mocked, geocoder):
-    assert geocoder.search("d") == []
+def test_geocoder_falls_back_when_the_search_quota_is_used_up(mocked, geocoder):
+    mocked.add(responses.GET, SEARCH_URL, status=429, json={})
+    mocked.add(responses.GET, GEOCODE_URL, json={"results": [tt_place("Dallas, TX", 32.8, -96.8)]})
+    assert [place.label for place in geocoder.search("dallas")] == ["Dallas, TX"]
+
+
+def test_geocoder_waits_for_three_letters(mocked, geocoder):
+    assert geocoder.search("da") == []
     assert len(mocked.calls) == 0

@@ -2,18 +2,18 @@
 
 from __future__ import annotations
 
+import math
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from planner.domain.checkpoints import checkpoint_spans_m
 from planner.domain.geo import METERS_PER_MILE, Polyline, simplify
-from planner.domain.risk import RiskLevel
-from planner.services.heatmap import HEATMAP_HOURS, Heatmap
-from planner.services.planning import CheckpointPlan, RoutePlan, TripPlan
+from planner.domain.risk import Conditions, RiskLevel, severity
+from planner.services.heatmap import Heatmap
+from planner.services.planning import HEATMAP_SPAN, CheckpointPlan, RoutePlan, TripPlan
 from planner.services.tomtom import Place
 
 COORD_DECIMALS = 5  # about 1 m
-SEVERITY_STEPS = 20  # severities travel as whole numbers: 1.55 becomes 31
 NO_FORECAST = -1
 
 
@@ -149,28 +149,47 @@ def checkpoint_json(item: CheckpointPlan) -> dict[str, Any]:
 def heatmap_json(heatmap: Heatmap) -> dict[str, Any]:
     """The whole forecast in one answer, so moving the time slider needs no more requests.
 
-    `metrics` holds one flat list per layer, hour by hour and cell by cell, in
-    1/SEVERITY_STEPS of a risk level. Severities are rounded down, so the whole
-    part always is the risk level.
+    `wind`, `rain` and `snow` are flat lists, hour by hour and point by point, of whole
+    numbers: tenths of a mph and hundredths of an inch per hour. `severity` translates
+    each of those numbers into risk for this trip's load, so the rules stay on the server.
     """
-    grid = heatmap.grid
-    metrics: dict[str, list[int]] = {"overall": [], "wind": [], "rain": [], "snow": []}
-    for frame in heatmap.frames:
-        for cell in frame:
-            for name, values in metrics.items():
-                values.append(int(getattr(cell, name) * SEVERITY_STEPS) if cell else NO_FORECAST)
+    values: dict[str, list[int]] = {"wind": [], "rain": [], "snow": []}
+    for hour in heatmap.hours:
+        for reading in hour:
+            wind, rain, snow = reading or (None, None, None)
+            values["wind"].append(NO_FORECAST if wind is None else round(wind * 10))
+            values["rain"].append(NO_FORECAST if rain is None else round(rain * 100))
+            values["snow"].append(NO_FORECAST if snow is None else round(snow * 100))
+    northwest, southeast = heatmap.grid.northwest, heatmap.grid.southeast
     return {
-        "departure": iso(heatmap.departure),
-        "hours": HEATMAP_HOURS,
-        "steps_per_level": SEVERITY_STEPS,
-        "cols": grid.cols,
-        "rows": grid.rows,
+        "departure": iso(heatmap.trip.departure),
+        "hours": int(HEATMAP_SPAN.total_seconds() // 3600),
+        "first_hour": iso(heatmap.first_hour),
+        "cell_deg": heatmap.grid.cell_deg,
         "bounds": {
-            "west": grid.northwest.lon,
-            "north": grid.northwest.lat,
-            "east": grid.southeast.lon,
-            "south": grid.southeast.lat,
+            "west": northwest.lon,
+            "north": northwest.lat,
+            "east": southeast.lon,
+            "south": southeast.lat,
         },
-        "cells": list(grid.cells),
-        "metrics": metrics,
+        "points": [
+            [round(p.lon, COORD_DECIMALS), round(p.lat, COORD_DECIMALS)] for p in heatmap.points
+        ],
+        **values,
+        "severity": severity_tables(heatmap.trip.load_lb),
+    }
+
+
+def severity_tables(load_lb: float) -> dict[str, list[float]]:
+    """Severity (0-5, whole part = risk level) by reading; the last entry covers all above it."""
+
+    def table(readings: list[Conditions], condition: str) -> list[float]:
+        # Rounded down, so a reading at the top of a level never shows as the next one.
+        severities = (getattr(severity(reading, load_lb), condition) for reading in readings)
+        return [math.floor(value * 100) / 100 for value in severities]
+
+    return {
+        "wind": table([Conditions(i / 10, 0, 0) for i in range(801)], "wind"),
+        "rain": table([Conditions(0, i / 100, 0) for i in range(201)], "rain"),
+        "snow": table([Conditions(0, 0, i / 100) for i in range(501)], "snow"),
     }

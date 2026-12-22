@@ -33,30 +33,28 @@ def test_every_cell_is_near_the_route():
         assert gap <= half_width_m * 1.03
 
 
-def test_the_grid_has_an_empty_border_to_fade_into():
+def test_the_box_leaves_room_around_the_points_to_fade_out():
     grid, _, _ = grid_between(DENVER, SALT_LAKE_CITY)
-    assert len(grid.cells) == len(grid.centers) == len(set(grid.cells))
-    for cell in grid.cells:
-        row, col = divmod(cell, grid.cols)
-        assert 0 < row < grid.rows - 1
-        assert 0 < col < grid.cols - 1
+    west, north = mercator(grid.northwest)
+    east, south = mercator(grid.southeast)
+    margin = 2 * grid.cell_deg / 360
+    for x, y in map(mercator, grid.centers):
+        assert west + margin < x < east - margin
+        assert north + margin < y < south - margin
 
 
 @pytest.mark.parametrize("stops", [(DENVER, SALT_LAKE_CITY), (NEW_YORK, LOS_ANGELES)])
 def test_long_trips_use_coarser_cells_not_more_of_them(stops):
     grid, _, _ = grid_between(*stops)
-    assert MAX_CELLS / 4 < len(grid.cells) <= MAX_CELLS
+    assert MAX_CELLS / 4 < len(grid.centers) <= MAX_CELLS
 
 
-def test_cell_positions_match_the_box():
+def test_points_are_evenly_spaced_on_the_map():
     grid, _, _ = grid_between(DENVER, SALT_LAKE_CITY)
-    left, top = mercator(grid.northwest)
-    right, bottom = mercator(grid.southeast)
-    for cell, center in zip(grid.cells, grid.centers, strict=True):
-        row, col = divmod(cell, grid.cols)
-        x = left + (right - left) * (col + 0.5) / grid.cols
-        y = top + (bottom - top) * (row + 0.5) / grid.rows
-        assert mercator(center) == pytest.approx((x, y))
+    size = grid.cell_deg / 360
+    for x, y in map(mercator, grid.centers):
+        assert (x / size) % 1 == pytest.approx(0.5)
+        assert (y / size) % 1 == pytest.approx(0.5)
 
 
 def test_overlapping_trips_share_points():

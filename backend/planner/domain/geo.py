@@ -70,40 +70,57 @@ class Polyline:
 
 
 def simplify(points: Sequence[LatLon], tolerance_m: float) -> list[LatLon]:
-    """Douglas-Peucker: drops vertices closer than `tolerance_m` to the simplified line.
+    """Drops vertices while the line stays within about `tolerance_m` of all of them.
 
-    Each chord is measured in a flat projection centred on it, which is plenty
-    for the tens of metres a drawn route can be off by.
+    One pass over the route (Zhao and Saalfeld's sleeve method): seen from the last kept
+    vertex, every new vertex narrows the fan of directions that pass close enough to all
+    vertices so far. When a vertex falls outside the fan, the one before it is kept and
+    the fan starts afresh from there. The cost grows with the number of vertices, not
+    faster, which matters for truck routes with 15,000 of them.
     """
-    count = len(points)
-    if count < 3:
+    if len(points) < 3:
         return list(points)
-    lats = [p.lat for p in points]
-    lons = [p.lon for p in points]
-    keep = [False] * count
-    keep[0] = keep[-1] = True
-    tolerance_sq = tolerance_m * tolerance_m
-    stack = [(0, count - 1)]
-    while stack:
-        first, last = stack.pop()
-        if last - first < 2:
-            continue
-        lat0, lon0 = lats[first], lons[first]
-        x_scale = math.cos(math.radians((lat0 + lats[last]) / 2)) * METERS_PER_DEGREE
-        dx = (lons[last] - lon0) * x_scale
-        dy = (lats[last] - lat0) * METERS_PER_DEGREE
-        length_sq = dx * dx + dy * dy
-        worst_sq, worst = -1.0, first
-        for i in range(first + 1, last):
-            px = (lons[i] - lon0) * x_scale
-            py = (lats[i] - lat0) * METERS_PER_DEGREE
-            t = 0.0 if length_sq == 0 else min(1.0, max(0.0, (px * dx + py * dy) / length_sq))
-            ex, ey = px - t * dx, py - t * dy
-            distance_sq = ex * ex + ey * ey
-            if distance_sq > worst_sq:
-                worst_sq, worst = distance_sq, i
-        if worst_sq > tolerance_sq:
-            keep[worst] = True
-            stack.append((first, worst))
-            stack.append((worst, last))
-    return [point for point, kept in zip(points, keep, strict=True) if kept]
+    kept = [points[0]]
+    fan = _Fan(points[0], tolerance_m)
+    previous = points[0]
+    for point in points[1:]:
+        if not fan.admits(point):
+            kept.append(previous)
+            fan = _Fan(previous, tolerance_m)
+            fan.admits(point)
+        previous = point
+    kept.append(points[-1])
+    return kept
+
+
+class _Fan:
+    """The directions from `origin` that pass within the tolerance of every point admitted."""
+
+    def __init__(self, origin: LatLon, tolerance_m: float) -> None:
+        self.origin = origin
+        self.tolerance_m = tolerance_m
+        self.x_scale = math.cos(math.radians(origin.lat)) * METERS_PER_DEGREE
+        self.farthest_m = 0.0
+        self.axis: float | None = None  # direction of the first point beyond the tolerance
+        self.low = self.high = 0.0  # edges of the fan, relative to the axis
+
+    def admits(self, point: LatLon) -> bool:
+        """Narrows the fan to include `point`; False (and unchanged) if it cannot."""
+        dx = (point.lon - self.origin.lon) * self.x_scale
+        dy = (point.lat - self.origin.lat) * METERS_PER_DEGREE
+        distance_m = math.hypot(dx, dy)
+        if distance_m < self.farthest_m - self.tolerance_m:
+            return False  # the road doubles back
+        if distance_m > self.tolerance_m:
+            direction = math.atan2(dy, dx)
+            half = math.asin(self.tolerance_m / distance_m)
+            if self.axis is None:
+                self.axis, self.low, self.high = direction, -half, half
+            else:
+                offset = math.remainder(direction - self.axis, math.tau)
+                if not self.low <= offset <= self.high:
+                    return False
+                self.low = max(self.low, offset - half)
+                self.high = min(self.high, offset + half)
+        self.farthest_m = max(self.farthest_m, distance_m)
+        return True

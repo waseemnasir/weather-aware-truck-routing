@@ -127,10 +127,6 @@ def test_geocode_suggestions(client, fakes):
     }
 
 
-def test_geocode_waits_for_two_letters(client, fakes):
-    assert client.get("/api/geocode", {"q": "d"}).json() == {"results": []}
-
-
 def test_timezone_of_a_place(client, fakes):
     response = client.get("/api/timezone", {"lat": 32.78, "lon": -96.8})
     data = response.json()
@@ -161,15 +157,16 @@ def test_heatmap_covers_48_hours_with_the_plans_routes(client, fakes):
 
     assert response.status_code == 200
     heatmap = response.json()
+    points = heatmap["points"]
     assert heatmap["hours"] == 48
-    assert set(heatmap["metrics"]) == {"overall", "wind", "rain", "snow"}
-    for values in heatmap["metrics"].values():
-        assert len(values) == 49 * len(heatmap["cells"])
-    assert max(heatmap["cells"]) < heatmap["cols"] * heatmap["rows"]
-    # 50 mph with a 20,000 lb load is Severe: whole part 3 of the severity.
-    assert max(heatmap["metrics"]["overall"]) // heatmap["steps_per_level"] == 3
-    assert heatmap["bounds"]["west"] < -100 < heatmap["bounds"]["east"]
-    assert heatmap["bounds"]["south"] < 30 < 33 < heatmap["bounds"]["north"]
+    for name in ("wind", "rain", "snow"):
+        assert len(heatmap[name]) == 50 * len(points)
+    # The checkpoints are among the points, and 50 mph with a 20,000 lb load is Severe.
+    assert [-100.0, 30.0] in points
+    assert max(heatmap["wind"]) == 500
+    assert heatmap["severity"]["wind"][500] == pytest.approx(3.5)
+    west, south = min(p[0] for p in points), min(p[1] for p in points)
+    assert heatmap["bounds"]["west"] < west and heatmap["bounds"]["south"] < south
     assert len(fakes.router.calls) == 1  # the plan's routes were reused
 
 

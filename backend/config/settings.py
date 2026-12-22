@@ -85,7 +85,7 @@ REST_FRAMEWORK = {
     "UNAUTHENTICATED_USER": None,
     # Views opt in with `throttle_scope`; this protects the providers' free quotas.
     "DEFAULT_THROTTLE_CLASSES": ["rest_framework.throttling.ScopedRateThrottle"],
-    "DEFAULT_THROTTLE_RATES": {"plan": "20/min", "heatmap": "20/min", "geocode": "120/min"},
+    "DEFAULT_THROTTLE_RATES": {"plan": "30/min", "heatmap": "30/min", "geocode": "120/min"},
 }
 
 SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
@@ -102,8 +102,13 @@ TOMTOM_API_KEY = os.environ.get("TOMTOM_API_KEY", "")
 LOGGING = {
     "version": 1,
     "disable_existing_loggers": False,
-    "handlers": {"console": {"class": "logging.StreamHandler"}},
+    "formatters": {
+        "redacted": {
+            "()": "config.logs.RedactingFormatter",
+            "format": "{levelname} {name}: {message}",
+            "style": "{",
+        },
+    },
+    "handlers": {"console": {"class": "logging.StreamHandler", "formatter": "redacted"}},
     "root": {"handlers": ["console"], "level": "INFO"},
-    # urllib3 logs full URLs at DEBUG, and TomTom URLs carry the API key.
-    "loggers": {"urllib3": {"level": "WARNING"}},
 }
