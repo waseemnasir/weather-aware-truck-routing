@@ -31,7 +31,12 @@ export function planBounds(plan: Pick<Plan, "routes">): [Position, Position] | n
       north = Math.max(north, lat);
     }
   }
-  return Number.isFinite(west) ? [[west, south], [east, north]] : null;
+  return Number.isFinite(west)
+    ? [
+        [west, south],
+        [east, north],
+      ]
+    : null;
 }
 
 /**

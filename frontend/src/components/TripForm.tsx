@@ -43,15 +43,16 @@ export interface TripLabels {
 interface TripFormProps {
   busy: boolean;
   onPlan: (request: PlanRequest, labels: TripLabels) => void;
+  /** Checks the weather of the current plan more or less often. */
+  onResample: (intervalMiles: number) => void;
 }
 
-export function TripForm({ busy, onPlan }: TripFormProps) {
+export function TripForm({ busy, onPlan, onResample }: TripFormProps) {
   const [origin, setOrigin] = useState<Place | null>(null);
   const [destination, setDestination] = useState<Place | null>(null);
   const [loadText, setLoadText] = useState("35000");
   const [interval, setIntervalMiles] = useState<Interval>(25);
   const [showErrors, setShowErrors] = useState(false);
-  const [planned, setPlanned] = useState(false);
 
   // Departure is typed in the origin's local time; the origin decides the zone.
   const timezone = useTimezone(origin);
@@ -65,7 +66,8 @@ export function TripForm({ busy, onPlan }: TripFormProps) {
   }
 
   const load = Number(loadText);
-  const loadValid = loadText.trim() !== "" && Number.isFinite(load) && load >= 0 && load <= MAX_LOAD_LB;
+  const loadValid =
+    loadText.trim() !== "" && Number.isFinite(load) && load >= 0 && load <= MAX_LOAD_LB;
 
   /** An untouched departure means "as soon as possible", so it never slips into the past. */
   function departureToSend(): string | null {
@@ -73,7 +75,7 @@ export function TripForm({ busy, onPlan }: TripFormProps) {
     return instant && !departureEdited ? notBeforeNow(instant) : instant;
   }
 
-  function request(overrides: Partial<PlanRequest> = {}): PlanRequest | null {
+  function request(): PlanRequest | null {
     const leaveAt = departureToSend();
     if (!origin || !destination || !loadValid || !leaveAt) return null;
     return {
@@ -82,7 +84,6 @@ export function TripForm({ busy, onPlan }: TripFormProps) {
       departure: leaveAt,
       load_lb: load,
       interval_miles: interval,
-      ...overrides,
     };
   }
 
@@ -92,7 +93,6 @@ export function TripForm({ busy, onPlan }: TripFormProps) {
       return;
     }
     setShowErrors(false);
-    setPlanned(true);
     onPlan(next, { origin: from.label, destination: to.label });
   }
 
@@ -103,8 +103,7 @@ export function TripForm({ busy, onPlan }: TripFormProps) {
 
   function chooseInterval(miles: Interval) {
     setIntervalMiles(miles);
-    // Re-sampling an existing plan is cheap: the server reuses the routes it found.
-    if (planned) submit(request({ interval_miles: miles }));
+    onResample(miles);
   }
 
   function tryExample(example: (typeof EXAMPLES)[number]) {
@@ -120,7 +119,6 @@ export function TripForm({ busy, onPlan }: TripFormProps) {
         origin: { lat: example.origin.lat, lon: example.origin.lon },
         destination: { lat: example.destination.lat, lon: example.destination.lon },
         departure: new Date().toISOString(), // leave now
-
         load_lb: load,
         interval_miles: interval,
       },
@@ -129,9 +127,13 @@ export function TripForm({ busy, onPlan }: TripFormProps) {
     );
   }
 
-  const zoneLabel = origin
-    ? `Local time in ${origin.label.split(",")[0]} (${zoneAbbreviation(zone)})`
-    : `Your time zone (${zoneAbbreviation(zone)}) until you pick an origin`;
+  const city = origin?.label.split(",")[0];
+  const zoneName = zoneAbbreviation(zone);
+  let zoneLabel = `Your time zone (${zoneName}) until you pick an origin`;
+  if (city && timezone.data) zoneLabel = `Local time in ${city} (${zoneName})`;
+  else if (city && timezone.isError)
+    zoneLabel = `Your time zone (${zoneName}): ${city}'s is unavailable`;
+  else if (city) zoneLabel = `Looking up the time zone in ${city}…`;
 
   return (
     <form onSubmit={onSubmit} className="space-y-4" noValidate>
@@ -267,7 +269,7 @@ export function TripForm({ busy, onPlan }: TripFormProps) {
 
       <button
         type="submit"
-        disabled={busy}
+        disabled={busy || timezone.isLoading} // the departure means nothing without its zone
         className="w-full rounded-lg bg-slate-900 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-slate-800 disabled:cursor-wait disabled:opacity-70"
       >
         {busy ? "Planning…" : "Find the safest route"}

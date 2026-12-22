@@ -7,7 +7,16 @@ const minutes = (count: number) => START + count * 60_000;
 
 /** One degree east, then one degree north: about 138 miles with a corner halfway. */
 const route = {
-  segments: [{ level: "low", coordinates: [[0, 0], [1, 0], [1, 1]] }],
+  segments: [
+    {
+      level: "low",
+      coordinates: [
+        [0, 0],
+        [1, 0],
+        [1, 1],
+      ],
+    },
+  ],
   checkpoints: [
     { mile: 0, eta: new Date(minutes(0)).toISOString() },
     { mile: 69, eta: new Date(minutes(60)).toISOString() }, // an hour to the corner

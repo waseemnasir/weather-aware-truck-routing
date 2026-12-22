@@ -1,12 +1,20 @@
 import { DateTime } from "luxon";
 import { describe, expect, it } from "vitest";
-import { localToInstant, nextQuarterHour, notBeforeNow, zoneAbbreviation } from "./time";
+import {
+  localToInstant,
+  nextQuarterHour,
+  notBeforeNow,
+  refreshDeparture,
+  zoneAbbreviation,
+} from "./time";
 
 describe("localToInstant", () => {
   it("reads the wall-clock time in the origin's zone", () => {
     expect(localToInstant("2026-12-22T08:00", "America/Denver")).toBe("2026-12-22T08:00:00-07:00");
     expect(localToInstant("2026-07-01T08:00", "America/Denver")).toBe("2026-07-01T08:00:00-06:00");
-    expect(localToInstant("2026-12-22T08:00", "America/New_York")).toBe("2026-12-22T08:00:00-05:00");
+    expect(localToInstant("2026-12-22T08:00", "America/New_York")).toBe(
+      "2026-12-22T08:00:00-05:00",
+    );
   });
 
   it("returns null for an empty or broken input", () => {
@@ -20,6 +28,14 @@ describe("notBeforeNow", () => {
   it("moves a moment that has passed to the present and leaves others alone", () => {
     expect(notBeforeNow("2026-12-22T07:45:00-07:00", now)).toBe("2026-12-22T15:00:00.000Z");
     expect(notBeforeNow("2026-12-22T08:15:00-07:00", now)).toBe("2026-12-22T08:15:00-07:00");
+  });
+});
+
+describe("refreshDeparture", () => {
+  const now = Date.parse("2026-12-22T15:00:00Z");
+  it("keeps a recent departure and replaces a stale one", () => {
+    expect(refreshDeparture("2026-12-22T14:55:00Z", now)).toBe("2026-12-22T14:55:00Z");
+    expect(refreshDeparture("2026-12-22T14:40:00Z", now)).toBe("2026-12-22T15:00:00.000Z");
   });
 });
 
@@ -37,7 +53,11 @@ describe("nextQuarterHour", () => {
 
 describe("zoneAbbreviation", () => {
   it("follows daylight saving time", () => {
-    expect(zoneAbbreviation("America/Chicago", DateTime.fromISO("2026-12-22T12:00:00Z"))).toBe("CST");
-    expect(zoneAbbreviation("America/Chicago", DateTime.fromISO("2026-07-01T12:00:00Z"))).toBe("CDT");
+    expect(zoneAbbreviation("America/Chicago", DateTime.fromISO("2026-12-22T12:00:00Z"))).toBe(
+      "CST",
+    );
+    expect(zoneAbbreviation("America/Chicago", DateTime.fromISO("2026-07-01T12:00:00Z"))).toBe(
+      "CDT",
+    );
   });
 });

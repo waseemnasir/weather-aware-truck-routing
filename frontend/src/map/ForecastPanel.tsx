@@ -37,7 +37,14 @@ interface ForecastPanelProps {
 }
 
 /** The weather heatmap and its time slider, with the truck where it will be at that hour. */
-export function ForecastPanel({ map, request, ready, route, departure, moment }: ForecastPanelProps) {
+export function ForecastPanel({
+  map,
+  request,
+  ready,
+  route,
+  departure,
+  moment,
+}: ForecastPanelProps) {
   const forecast = useHeatmap(request, ready);
   const [hour, setHour] = useState(0);
   const [playing, setPlaying] = useState(false);
@@ -153,7 +160,9 @@ export function ForecastPanel({ map, request, ready, route, departure, moment }:
             <div className="mt-0.5 flex justify-between text-[10px] text-slate-400 tabular-nums">
               {TICKS.map((tick) => (
                 <span key={tick} className="w-0 overflow-visible whitespace-nowrap first:text-left">
-                  <span className="inline-block -translate-x-1/2">{tick ? `${tick} h` : "Leave"}</span>
+                  <span className="inline-block -translate-x-1/2">
+                    {tick ? `${tick} h` : "Leave"}
+                  </span>
                 </span>
               ))}
             </div>
@@ -172,7 +181,9 @@ export function ForecastPanel({ map, request, ready, route, departure, moment }:
                 setMetric(id);
                 setVisible(!(visible && metric === id));
               }}
-              title={visible && metric === id ? "Hide the heatmap" : `Show ${label.toLowerCase()} risk`}
+              title={
+                visible && metric === id ? "Hide the heatmap" : `Show ${label.toLowerCase()} risk`
+              }
               className={`rounded-full px-2.5 py-1 transition ${
                 visible && metric === id
                   ? "bg-slate-900 text-white"

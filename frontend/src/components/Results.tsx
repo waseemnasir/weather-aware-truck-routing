@@ -16,11 +16,14 @@ export function Recommendation({ plan }: { plan: Plan }) {
     <section
       className={`rounded-xl border p-4 ${closed ? "border-red-200 bg-red-50" : "border-emerald-200 bg-emerald-50"}`}
     >
-      <p className={`text-xs font-semibold tracking-wide uppercase ${closed ? "text-red-700" : "text-emerald-700"}`}>
+      <p
+        className={`text-xs font-semibold tracking-wide uppercase ${closed ? "text-red-700" : "text-emerald-700"}`}
+      >
         {closed ? "Least risky, but not safe to drive now" : "Recommended"}
       </p>
       <h2 className="mt-1 text-lg font-semibold text-slate-900">
-        Route {best.id} <span className="font-normal text-slate-600">{best.via.length ? via(best) : ""}</span>
+        Route {best.id}{" "}
+        <span className="font-normal text-slate-600">{best.via.length ? via(best) : ""}</span>
       </h2>
       <p className="text-sm text-slate-600">
         {formatMiles(best.distance_miles)} · {formatDuration(best.duration_s)} · worst risk{" "}
@@ -30,7 +33,9 @@ export function Recommendation({ plan }: { plan: Plan }) {
         <ul className="mt-2 space-y-0.5 text-sm text-slate-700">
           {plan.reasons.map((reason) => (
             <li key={reason} className="flex gap-1.5">
-              <span aria-hidden className="text-slate-400">›</span>
+              <span aria-hidden className="text-slate-400">
+                ›
+              </span>
               {reason}
             </li>
           ))}
@@ -64,7 +69,9 @@ export function RouteCard({ route, selected, onSelect }: RouteCardProps) {
         <span className="grid size-6 shrink-0 place-items-center rounded-full bg-slate-900 text-xs font-bold text-white">
           {route.id}
         </span>
-        <span className="min-w-0 flex-1 truncate text-sm font-medium text-slate-800">{via(route)}</span>
+        <span className="min-w-0 flex-1 truncate text-sm font-medium text-slate-800">
+          {via(route)}
+        </span>
         {route.recommended && (
           <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[11px] font-medium text-emerald-800">
             Recommended
@@ -78,8 +85,9 @@ export function RouteCard({ route, selected, onSelect }: RouteCardProps) {
       </div>
       <p className="mt-1.5 text-xs text-slate-600">
         {formatMiles(route.distance_miles)} · {formatDuration(route.duration_s)}
-        {route.traffic_delay_s >= 60 && ` (incl. ${formatDuration(route.traffic_delay_s)} traffic)`} · arrives{" "}
-        {formatClock(route.arrival, arrivalZone)}
+        {route.traffic_delay_s >= 60 &&
+          ` (incl. ${formatDuration(route.traffic_delay_s)} traffic)`}{" "}
+        · arrives {formatClock(route.arrival, arrivalZone)}
       </p>
       <div className="mt-2">
         <RiskBar risk={route.risk} />
@@ -89,7 +97,11 @@ export function RouteCard({ route, selected, onSelect }: RouteCardProps) {
         {miles.no_travel > 0 && <span>{formatMiles(miles.no_travel)} No Travel</span>}
         <span>{formatMiles(miles.severe)} severe</span>
         <span>{formatMiles(miles.high)} high</span>
-        {average !== null && <span>avg risk {average.toFixed(2)}</span>}
+        {average !== null && (
+          <span title="Average over the route's miles: 0 is Low, 4 is No Travel">
+            avg risk {average.toFixed(2)}
+          </span>
+        )}
       </div>
     </button>
   );

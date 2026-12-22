@@ -67,8 +67,16 @@ export function tripEnds(plan: Plan): FeatureCollection<Point, { kind: "origin" 
   return {
     type: "FeatureCollection",
     features: [
-      { type: "Feature", properties: { kind: "origin" }, geometry: { type: "Point", coordinates: first } },
-      { type: "Feature", properties: { kind: "destination" }, geometry: { type: "Point", coordinates: last } },
+      {
+        type: "Feature",
+        properties: { kind: "origin" },
+        geometry: { type: "Point", coordinates: first },
+      },
+      {
+        type: "Feature",
+        properties: { kind: "destination" },
+        geometry: { type: "Point", coordinates: last },
+      },
     ],
   };
 }

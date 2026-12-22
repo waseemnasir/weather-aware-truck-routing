@@ -89,6 +89,13 @@ REST_FRAMEWORK = {
 }
 
 SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
+# Not needed by a JSON API without pages, cookies or logins; the host redirects to HTTPS.
+SILENCED_SYSTEM_CHECKS = [
+    "security.W002",  # X-Frame-Options
+    "security.W003",  # CSRF middleware
+    "security.W004",  # HSTS
+    "security.W008",  # SSL redirect
+]
 
 TOMTOM_API_KEY = os.environ.get("TOMTOM_API_KEY", "")
 

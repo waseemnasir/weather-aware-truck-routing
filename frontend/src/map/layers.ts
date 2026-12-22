@@ -96,9 +96,9 @@ export function addTripLayers(map: MapLibreMap): void {
     type: "circle",
     source: SOURCES.checkpoints,
     paint: {
-      "circle-radius": 3,
+      "circle-radius": ["case", hovered, 6, 4],
       "circle-color": riskColor,
-      "circle-opacity": 0.55,
+      "circle-opacity": ["case", hovered, 1, 0.6],
       "circle-stroke-color": "#ffffff",
       "circle-stroke-width": 1,
     },

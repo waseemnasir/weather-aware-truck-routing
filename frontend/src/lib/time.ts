@@ -20,6 +20,15 @@ export function notBeforeNow(iso: string, now: number = Date.now()): string {
   return Date.parse(iso) < now ? new Date(now).toISOString() : iso;
 }
 
+/**
+ * The departure to use when an open plan is refreshed: unchanged, so results stay
+ * comparable, unless it has slipped so far into the past that the truck would leave now.
+ */
+export function refreshDeparture(iso: string, now: number = Date.now()): string {
+  const tenMinutes = 10 * 60_000;
+  return Date.parse(iso) < now - tenMinutes ? new Date(now).toISOString() : iso;
+}
+
 /** The next quarter hour in `zone`, ready for a datetime-local input. */
 export function nextQuarterHour(zone: string, now: DateTime = DateTime.now()): string {
   const local = now.setZone(zone).startOf("minute");

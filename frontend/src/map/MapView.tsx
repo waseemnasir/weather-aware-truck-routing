@@ -34,6 +34,7 @@ interface MapViewProps {
 setWorkerUrl(workerUrl);
 
 const US_CENTER: [number, number] = [-98.5, 39.5];
+const CHECKPOINT_LAYERS = [LAYERS.checkpoints, LAYERS.otherCheckpoints];
 
 export function MapView({
   plan,
@@ -70,7 +71,12 @@ export function MapView({
     instance.addControl(new NavigationControl({ showCompass: false }), "top-right");
     instance.touchZoomRotate.disableRotation();
 
-    const popup = new Popup({ closeButton: false, closeOnClick: false, offset: 12, maxWidth: "280px" });
+    const popup = new Popup({
+      closeButton: false,
+      closeOnClick: false,
+      offset: 12,
+      maxWidth: "280px",
+    });
     let hoveredCheckpoint: number | null = null;
     let hoveredRoute: number | null = null;
 
@@ -79,35 +85,40 @@ export function MapView({
       if (next !== null) instance.setFeatureState({ source, id: next }, { hover: true });
     };
     const refOf = (feature: MapGeoJSONFeature | undefined): CheckpointRef | null =>
-      feature ? { routeId: String(feature.properties.route), index: Number(feature.properties.index) } : null;
+      feature
+        ? { routeId: String(feature.properties.route), index: Number(feature.properties.index) }
+        : null;
 
     // "style.load" rather than "load": routes need not wait for the basemap's tiles.
     instance.once("style.load", () => {
       addTripLayers(instance);
 
-      instance.on("mousemove", LAYERS.checkpoints, (event) => {
-        const ref = refOf(event.features?.[0]);
-        const found = ref && findCheckpoint(ref);
-        if (!ref || !found) return;
-        const id = checkpointFeatureId(found.routeIndex, ref.index);
-        if (id !== hoveredCheckpoint) setHover(SOURCES.checkpoints, hoveredCheckpoint, id);
-        hoveredCheckpoint = id;
-        instance.getCanvas().style.cursor = "pointer";
-        popup
-          .setLngLat([found.checkpoint.lon, found.checkpoint.lat])
-          .setHTML(checkpointPopupHtml(ref.routeId, found.checkpoint))
-          .addTo(instance);
-      });
-      instance.on("mouseleave", LAYERS.checkpoints, () => {
-        setHover(SOURCES.checkpoints, hoveredCheckpoint, null);
-        hoveredCheckpoint = null;
-        instance.getCanvas().style.cursor = "";
-        popup.remove();
-      });
-      instance.on("click", LAYERS.checkpoints, (event) => {
-        const ref = refOf(event.features?.[0]);
-        if (ref) selectCheckpoint(ref);
-      });
+      // Checkpoints answer to the mouse on every route, not just the selected one.
+      for (const layer of CHECKPOINT_LAYERS) {
+        instance.on("mousemove", layer, (event) => {
+          const ref = refOf(event.features?.[0]);
+          const found = ref && findCheckpoint(ref);
+          if (!ref || !found) return;
+          const id = checkpointFeatureId(found.routeIndex, ref.index);
+          if (id !== hoveredCheckpoint) setHover(SOURCES.checkpoints, hoveredCheckpoint, id);
+          hoveredCheckpoint = id;
+          instance.getCanvas().style.cursor = "pointer";
+          popup
+            .setLngLat([found.checkpoint.lon, found.checkpoint.lat])
+            .setHTML(checkpointPopupHtml(ref.routeId, found.checkpoint))
+            .addTo(instance);
+        });
+        instance.on("mouseleave", layer, () => {
+          setHover(SOURCES.checkpoints, hoveredCheckpoint, null);
+          hoveredCheckpoint = null;
+          instance.getCanvas().style.cursor = "";
+          popup.remove();
+        });
+        instance.on("click", layer, (event) => {
+          const ref = refOf(event.features?.[0]);
+          if (ref) selectCheckpoint(ref);
+        });
+      }
 
       instance.on("mousemove", LAYERS.hitArea, (event) => {
         const id = event.features?.[0]?.id;
@@ -123,7 +134,8 @@ export function MapView({
       });
       instance.on("click", LAYERS.hitArea, (event) => {
         // A click on a checkpoint is handled above; don't also switch routes.
-        if (instance.queryRenderedFeatures(event.point, { layers: [LAYERS.checkpoints] }).length) return;
+        if (instance.queryRenderedFeatures(event.point, { layers: CHECKPOINT_LAYERS }).length)
+          return;
         const route = event.features?.[0]?.properties.route;
         if (typeof route === "string") selectRoute(route);
       });
@@ -159,7 +171,10 @@ export function MapView({
   useEffect(() => {
     if (!map || !plan) return;
     const markers = plan.routes.flatMap((route) => {
-      const position = labelPosition(route, plan.routes.filter((other) => other !== route));
+      const position = labelPosition(
+        route,
+        plan.routes.filter((other) => other !== route),
+      );
       if (!position) return [];
       const element = document.createElement("button");
       element.type = "button";
@@ -184,9 +199,17 @@ export function MapView({
     if (!map || !highlighted) return;
     const found = findCheckpoint(highlighted);
     if (!found) return;
-    const target = { source: SOURCES.checkpoints, id: checkpointFeatureId(found.routeIndex, highlighted.index) };
+    const target = {
+      source: SOURCES.checkpoints,
+      id: checkpointFeatureId(found.routeIndex, highlighted.index),
+    };
     map.setFeatureState(target, { hover: true });
-    const popup = new Popup({ closeButton: false, closeOnClick: false, offset: 12, maxWidth: "280px" })
+    const popup = new Popup({
+      closeButton: false,
+      closeOnClick: false,
+      offset: 12,
+      maxWidth: "280px",
+    })
       .setLngLat([found.checkpoint.lon, found.checkpoint.lat])
       .setHTML(checkpointPopupHtml(highlighted.routeId, found.checkpoint))
       .addTo(map);
@@ -201,7 +224,10 @@ export function MapView({
     if (!map || !focused) return;
     const found = findCheckpoint(focused);
     if (found) {
-      map.easeTo({ center: [found.checkpoint.lon, found.checkpoint.lat], zoom: Math.max(map.getZoom(), 7) });
+      map.easeTo({
+        center: [found.checkpoint.lon, found.checkpoint.lat],
+        zoom: Math.max(map.getZoom(), 7),
+      });
     }
   }, [map, focused]);
 

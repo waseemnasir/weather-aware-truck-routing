@@ -5,7 +5,9 @@ import type { HeatmapData, Place, Plan, PlanRequest, TimezoneInfo } from "./type
 
 /** Retry once on server or network trouble; a 4xx will not get better by retrying. */
 function retryServerErrors(failures: number, error: Error): boolean {
-  return failures < 1 && (!(error instanceof ApiError) || error.status === 0 || error.status >= 500);
+  return (
+    failures < 1 && (!(error instanceof ApiError) || error.status === 0 || error.status >= 500)
+  );
 }
 
 export function usePlaceSuggestions(text: string, enabled: boolean) {

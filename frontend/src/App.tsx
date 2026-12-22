@@ -1,13 +1,15 @@
-import { useEffect, useState } from "react";
+import { Suspense, lazy, useEffect, useState } from "react";
 import { wakeServer } from "./api/client";
 import { usePlan } from "./api/queries";
 import type { CheckpointRef, PlanRequest } from "./api/types";
 import { CheckpointTable } from "./components/CheckpointTable";
+import { MapBoundary } from "./components/MapBoundary";
 import { Recommendation, RouteCard } from "./components/Results";
 import { TripForm, type TripLabels } from "./components/TripForm";
 import { formatClock, formatPounds } from "./lib/format";
-import { ForecastPanel } from "./map/ForecastPanel";
-import { MapView } from "./map/MapView";
+import { refreshDeparture } from "./lib/time";
+
+const TripMap = lazy(() => import("./map/TripMap"));
 
 function sameTrip(a: PlanRequest, b: PlanRequest): boolean {
   return (
@@ -45,8 +47,18 @@ export function App() {
       setChosenRouteId(null);
       setFocused(null);
     }
-    setRequest(next);
     setLabels(nextLabels);
+    // The same trip again (after an error, say) has to be asked for explicitly.
+    if (JSON.stringify(next) === JSON.stringify(request)) void planQuery.refetch();
+    else setRequest(next);
+  }
+
+  /** Same trip, same departure, other sampling: the server reuses the routes it found. */
+  function resample(intervalMiles: number) {
+    if (!request) return;
+    const departure = refreshDeparture(request.departure);
+    setRequest({ ...request, departure, interval_miles: intervalMiles });
+    setFocused(null);
   }
 
   function selectRoute(routeId: string) {
@@ -56,10 +68,6 @@ export function App() {
   }
 
   const departureZone = plan?.routes[0]?.checkpoints[0]?.timezone;
-  const focusedEta =
-    focused && focused.routeId === selectedRouteId
-      ? (selectedRoute?.checkpoints[focused.index]?.eta ?? null)
-      : null;
 
   return (
     <div className="flex h-dvh flex-col-reverse bg-slate-50 text-slate-900 lg:flex-row">
@@ -67,25 +75,34 @@ export function App() {
         <header className="border-b border-slate-100 px-5 pt-5 pb-4">
           <h1 className="text-lg font-semibold tracking-tight">Weather-Aware Truck Routing</h1>
           <p className="mt-0.5 text-sm text-slate-500">
-            Three truck routes, the weather at the truck's ETA every few miles, and the safest choice.
+            Three truck routes, the weather at the truck's ETA every few miles, and the safest
+            choice.
           </p>
         </header>
 
         <div className="space-y-5 px-5 py-4">
-          <TripForm busy={planQuery.isFetching} onPlan={handlePlan} />
+          <TripForm busy={planQuery.isFetching} onPlan={handlePlan} onResample={resample} />
 
           {planQuery.isError && (
-            <div role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800">
-              {planQuery.error.message}
+            <div
+              role="alert"
+              className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800"
+            >
+              {planQuery.error.message}{" "}
+              <button type="button" onClick={() => void planQuery.refetch()} className="underline">
+                Try again
+              </button>
             </div>
           )}
 
           {plan && (
-            <div className={`space-y-4 transition-opacity ${planQuery.isPlaceholderData ? "opacity-60" : ""}`}>
+            <div
+              className={`space-y-4 transition-opacity ${planQuery.isPlaceholderData ? "opacity-60" : ""}`}
+            >
               <p className="text-xs text-slate-500">
                 {labels ? `${labels.origin} → ${labels.destination}` : "Your trip"} · leaving{" "}
-                {formatClock(plan.departure, departureZone)} · {formatPounds(plan.load_lb)} · weather every{" "}
-                {plan.interval_miles} mi
+                {formatClock(plan.departure, departureZone)} · {formatPounds(plan.load_lb)} ·
+                weather every {plan.interval_miles} mi
               </p>
 
               {plan.warnings.map((warning) => (
@@ -135,33 +152,23 @@ export function App() {
       </aside>
 
       <main className="relative min-h-0 flex-1">
-        <MapView
-          plan={plan}
-          selectedRouteId={selectedRouteId}
-          highlighted={highlighted}
-          focused={focused}
-          onSelectRoute={selectRoute}
-          onSelectCheckpoint={(checkpoint) => {
-            setChosenRouteId(checkpoint.routeId);
-            setFocused(checkpoint);
-          }}
-        >
-          {(map) =>
-            request &&
-            plan &&
-            selectedRoute && (
-              <ForecastPanel
-                key={JSON.stringify([request.origin, request.destination])}
-                map={map}
-                request={request}
-                ready={planQuery.isSuccess && !planQuery.isPlaceholderData}
-                route={selectedRoute}
-                departure={plan.departure}
-                moment={focusedEta}
-              />
-            )
-          }
-        </MapView>
+        <MapBoundary>
+          <Suspense fallback={null}>
+            <TripMap
+              request={request}
+              plan={plan}
+              current={planQuery.isSuccess && !planQuery.isPlaceholderData}
+              selectedRouteId={selectedRouteId}
+              highlighted={highlighted}
+              focused={focused}
+              onSelectRoute={selectRoute}
+              onSelectCheckpoint={(checkpoint) => {
+                setChosenRouteId(checkpoint.routeId);
+                setFocused(checkpoint);
+              }}
+            />
+          </Suspense>
+        </MapBoundary>
         {planQuery.isFetching && (
           <div className="absolute top-3 left-1/2 -translate-x-1/2 rounded-full bg-slate-900/90 px-4 py-1.5 text-sm text-white shadow-lg">
             Finding truck routes and checking the weather at each checkpoint…

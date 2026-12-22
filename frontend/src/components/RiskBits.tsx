@@ -9,7 +9,11 @@ export function LevelBadge({ level }: { level: SegmentLevel }) {
       className="inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 text-[11px] font-medium whitespace-nowrap"
       style={{ color: RISK_COLOR[level], backgroundColor: `${RISK_COLOR[level]}1a` }}
     >
-      <span aria-hidden className="size-1.5 rounded-full" style={{ backgroundColor: RISK_COLOR[level] }} />
+      <span
+        aria-hidden
+        className="size-1.5 rounded-full"
+        style={{ backgroundColor: RISK_COLOR[level] }}
+      />
       {RISK_LABEL[level]}
     </span>
   );
@@ -35,7 +39,10 @@ export function RiskBar({ risk }: { risk: RoutePlan["risk"] }) {
       {parts.map((part) => (
         <span
           key={part.level}
-          style={{ width: `${(part.miles / total) * 100}%`, backgroundColor: RISK_COLOR[part.level] }}
+          style={{
+            width: `${(part.miles / total) * 100}%`,
+            backgroundColor: RISK_COLOR[part.level],
+          }}
         />
       ))}
     </div>
