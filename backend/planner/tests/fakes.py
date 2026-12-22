@@ -103,6 +103,32 @@ class FakeWeather:
         ]
 
 
+def open_meteo_item(first_hour: int, hours: int, wind: float) -> dict[str, Any]:
+    """What Open-Meteo answers for one place: the same drizzle and wind every hour."""
+    return {
+        "latitude": 0,
+        "longitude": 0,
+        "timezone": "America/Chicago",
+        "utc_offset_seconds": -21_600,
+        "hourly_units": {
+            "time": "unixtime",
+            "wind_speed_10m": "mp/h",
+            "wind_gusts_10m": "mp/h",
+            "rain": "inch",
+            "showers": "inch",
+            "snowfall": "inch",
+        },
+        "hourly": {
+            "time": [first_hour + i * HOUR_S for i in range(hours)],
+            "wind_speed_10m": [wind] * hours,
+            "wind_gusts_10m": [wind + 8] * hours,
+            "rain": [0.02] * hours,
+            "showers": [0.01] * hours,
+            "snowfall": [0.0] * hours,
+        },
+    }
+
+
 class FakeGeocoder:
     def search(self, text: str, limit: int = 6) -> list[Place]:
         return [Place(label="Dallas, TX", position=LatLon(32.7767, -96.797), kind="city")]

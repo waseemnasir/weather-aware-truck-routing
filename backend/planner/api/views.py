@@ -4,8 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Iterator
 from contextlib import contextmanager
-from datetime import UTC, datetime, timedelta, tzinfo
-from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+from datetime import timedelta
 
 from django.core.cache import caches
 from django.utils import timezone
@@ -20,8 +19,9 @@ from planner.api.serializers import PlanRequestSerializer, PointSerializer
 from planner.domain.geo import LatLon
 from planner.services import providers
 from planner.services.heatmap import build_heatmap
-from planner.services.openmeteo import WeatherError
-from planner.services.planning import plan_trip
+from planner.services.openmeteo import WeatherError, WeatherRefused
+from planner.services.planning import Trip, Weather, plan_trip
+from planner.services.relay import RelayedWeather
 from planner.services.tomtom import NoRouteFound, RoutingError
 
 MAX_QUERY_LENGTH = 100
@@ -31,6 +31,16 @@ class ProviderUnavailable(APIException):
     status_code = 502
     default_detail = "A data provider did not answer; please try again."
     default_code = "provider_unavailable"
+
+
+class WeatherNeeded(APIException):
+    """Asks the browser to fetch `weather_urls` and to send its request again with them."""
+
+    status_code = 503
+    default_code = "weather_needed"
+
+    def __init__(self, exc: WeatherRefused) -> None:
+        super().__init__({"detail": str(exc), "weather_urls": list(exc.urls)})
 
 
 class NoRoute(APIException):
@@ -46,6 +56,8 @@ def provider_errors() -> Iterator[None]:
         yield
     except NoRouteFound as exc:
         raise NoRoute(str(exc)) from exc
+    except WeatherRefused as exc:
+        raise WeatherNeeded(exc) from exc
     except (RoutingError, WeatherError) as exc:
         raise ProviderUnavailable(str(exc)) from exc
 
@@ -83,15 +95,7 @@ class TimezoneView(APIView):
             (forecast,) = providers.weather_client().hourly_forecasts(
                 [place], timezone.now() + timedelta(hours=1)
             )
-        name = forecast.timezone if forecast else "UTC"
-        now = datetime.now(_zone(name))
-        return Response(
-            {
-                "timezone": name,
-                "abbreviation": now.tzname(),
-                "now": now.isoformat(timespec="minutes"),
-            }
-        )
+        return Response({"timezone": forecast.timezone if forecast else "UTC"})
 
 
 class PlanView(APIView):
@@ -100,14 +104,10 @@ class PlanView(APIView):
     throttle_scope = "plan"
 
     def post(self, request: Request) -> Response:
-        serializer = PlanRequestSerializer(data=request.data)
-        serializer.is_valid(raise_exception=True)
+        trip, weather = _read(request)
         with provider_errors():
             plan = plan_trip(
-                serializer.trip(),
-                router=providers.router(),
-                weather=providers.weather_client(),
-                route_cache=caches["routes"],
+                trip, router=providers.router(), weather=weather, route_cache=caches["routes"]
             )
         return Response(plan_json(plan))
 
@@ -121,20 +121,16 @@ class HeatmapView(APIView):
     throttle_scope = "heatmap"
 
     def post(self, request: Request) -> Response:
-        serializer = PlanRequestSerializer(data=request.data)
-        serializer.is_valid(raise_exception=True)
+        trip, weather = _read(request)
         with provider_errors():
             heatmap = build_heatmap(
-                serializer.trip(),
-                router=providers.router(),
-                weather=providers.weather_client(),
-                route_cache=caches["routes"],
+                trip, router=providers.router(), weather=weather, route_cache=caches["routes"]
             )
         return Response(heatmap_json(heatmap))
 
 
-def _zone(name: str) -> tzinfo:
-    try:
-        return ZoneInfo(name)
-    except (ZoneInfoNotFoundError, ValueError):
-        return UTC
+def _read(request: Request) -> tuple[Trip, Weather]:
+    serializer = PlanRequestSerializer(data=request.data)
+    serializer.is_valid(raise_exception=True)
+    relayed = serializer.validated_data["weather_answers"]
+    return serializer.trip(), RelayedWeather(relayed, providers.weather_client())

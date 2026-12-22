@@ -30,7 +30,7 @@ EXPECTED_UNITS = {
 }
 PLACES_PER_REQUEST = 100  # keeps the URL short
 MAX_FORECAST_HOURS = 16 * 24  # how far ahead Open-Meteo forecasts
-CACHE_TTL_S = 30 * 60
+CACHE_TTL_S = 60 * 60  # the forecast models for the US update once an hour
 # (connect, read). Answers normally take about a second, but one now and then hangs for
 # ten or more. Giving up early and asking again is much faster than waiting it out.
 TIMEOUT_S = (4.0, 6.0)
@@ -39,6 +39,14 @@ COORD_DECIMALS = 2  # about 1 km; the forecast models themselves are 3-25 km gri
 
 class WeatherError(Exception):
     """Open-Meteo could not be reached or refused the request; safe to show to users."""
+
+
+class WeatherRefused(WeatherError):
+    """This server's free calls are used up; `urls` would get what is still missing."""
+
+    def __init__(self, reason: str, urls: Sequence[str]) -> None:
+        super().__init__(reason)
+        self.urls = tuple(urls)
 
 
 def snap(place: LatLon) -> LatLon:
@@ -75,7 +83,7 @@ class OpenMeteoClient:
         # Rain and snow are stamped at the end of their hour, so `until` needs the next hour.
         last_hour = math.ceil(until.timestamp() / HOUR_S) * HOUR_S + HOUR_S
         snapped = [snap(place) for place in places]
-        keys = {place: f"open-meteo:{place.lat:.2f},{place.lon:.2f}" for place in snapped}
+        keys = {place: _cache_key(place) for place in snapped}
         cached = self._cache.get_many(list(keys.values()))
 
         found: dict[LatLon, HourlyForecast] = {}
@@ -87,21 +95,33 @@ class OpenMeteoClient:
             else:
                 missing.append(place)
         if missing:
-            fetched = self._fetch(missing, hours_to_request(first_hour, last_hour))
-            self._cache.set_many({keys[p]: f for p, f in fetched.items()}, timeout=CACHE_TTL_S)
-            found.update(fetched)
+            found.update(self._fetch(missing, hours_to_request(first_hour, last_hour)))
         return [found.get(place) for place in snapped]
 
     def _fetch(self, places: list[LatLon], forecast_hours: int) -> dict[LatLon, HourlyForecast]:
-        chunks = [
-            places[i : i + PLACES_PER_REQUEST] for i in range(0, len(places), PLACES_PER_REQUEST)
+        def fetch_and_keep(chunk: list[LatLon]) -> dict[LatLon, HourlyForecast]:
+            forecasts = dict(zip(chunk, self._fetch_chunk(chunk, forecast_hours), strict=True))
+            # Cached at once: when another chunk fails, the next try needs only that one.
+            self._cache.set_many(
+                {_cache_key(place): forecast for place, forecast in forecasts.items()},
+                timeout=CACHE_TTL_S,
+            )
+            return forecasts
+
+        jobs = [
+            self._pool.submit(fetch_and_keep, places[i : i + PLACES_PER_REQUEST])
+            for i in range(0, len(places), PLACES_PER_REQUEST)
         ]
-        results = self._pool.map(lambda chunk: self._fetch_chunk(chunk, forecast_hours), chunks)
-        return {
-            place: forecast
-            for chunk, forecasts in zip(chunks, results, strict=True)
-            for place, forecast in zip(chunk, forecasts, strict=True)
-        }
+        found: dict[LatLon, HourlyForecast] = {}
+        refused: list[WeatherRefused] = []
+        for job in jobs:
+            try:
+                found.update(job.result())
+            except WeatherRefused as exc:
+                refused.append(exc)
+        if refused:
+            raise WeatherRefused(str(refused[0]), [url for exc in refused for url in exc.urls])
+        return found
 
     def _fetch_chunk(self, places: list[LatLon], forecast_hours: int) -> list[HourlyForecast]:
         params = {
@@ -115,29 +135,32 @@ class OpenMeteoClient:
             "past_hours": 1,
             "forecast_hours": forecast_hours,
         }
+        url = requests.Request("GET", FORECAST_URL, params=params).prepare().url
         try:
-            response = self._sessions.get().get(
-                FORECAST_URL, params=params, timeout=self._timeout_s
-            )
+            response = self._sessions.get().get(url, timeout=self._timeout_s)
         except requests.RequestException as exc:
             raise WeatherError(
                 f"Open-Meteo could not be reached ({exc.__class__.__name__})"
             ) from exc
+        if response.status_code == 429:
+            raise WeatherRefused(f"Open-Meteo: {_reason(response)}", [url])
         if response.status_code != 200:
-            raise WeatherError(_error_message(response))
-        payload = response.json()
-        items = payload if isinstance(payload, list) else [payload]
-        if len(items) != len(places):
-            raise WeatherError(
-                f"Open-Meteo returned {len(items)} forecasts for {len(places)} places"
-            )
-        return [parse_forecast(item) for item in items]
+            raise WeatherError(f"Open-Meteo error {response.status_code}: {_reason(response)}")
+        return parse_answer(response.json(), len(places))
 
 
 def hours_to_request(first_hour: int, last_hour: int) -> int:
     """Hours to ask for: whole days and at least two, so later requests can reuse the cache."""
     needed = (last_hour - first_hour) // HOUR_S + 1
     return min(MAX_FORECAST_HOURS, max(48, math.ceil(needed / 24) * 24))
+
+
+def parse_answer(answer: Any, places: int) -> list[HourlyForecast]:
+    """The forecasts in one answer: a list, or a single object when it is for one place."""
+    items = answer if isinstance(answer, list) else [answer]
+    if len(items) != places:
+        raise WeatherError(f"Open-Meteo returned {len(items)} forecasts for {places} places")
+    return [parse_forecast(item) for item in items]
 
 
 def parse_forecast(item: dict[str, Any]) -> HourlyForecast:
@@ -170,12 +193,13 @@ def _add(a: float | None, b: float | None) -> float | None:
     return (a or 0.0) + (b or 0.0)
 
 
-def _error_message(response: requests.Response) -> str:
-    if response.status_code == 429:
-        return "Open-Meteo rate limit reached; try again in a minute"
+def _cache_key(place: LatLon) -> str:
+    return f"open-meteo:{place.lat:.2f},{place.lon:.2f}"
+
+
+def _reason(response: requests.Response) -> str:
     try:
         body = response.json()
     except ValueError:
         body = None
-    reason = body.get("reason") if isinstance(body, dict) else None
-    return f"Open-Meteo error {response.status_code}: {reason or response.text[:200]}"
+    return str(body.get("reason")) if isinstance(body, dict) else response.text[:200]

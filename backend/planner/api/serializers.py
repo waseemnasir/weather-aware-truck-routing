@@ -11,7 +11,10 @@ from rest_framework import serializers
 
 from planner.domain.checkpoints import SAMPLING_INTERVALS_MILES
 from planner.domain.geo import METERS_PER_MILE, LatLon, haversine_m
+from planner.domain.weather import HourlyForecast
+from planner.services.openmeteo import WeatherError
 from planner.services.planning import Trip
+from planner.services.relay import read_relayed
 
 MAX_LOAD_LB = 80_000
 # A form left open for a few minutes still means "leave now".
@@ -44,12 +47,20 @@ class OffsetDateTimeField(serializers.DateTimeField):
         return super().to_internal_value(value)
 
 
+class WeatherAnswerSerializer(serializers.Serializer):
+    """One of the `weather_urls` of a 503, and what Open-Meteo answered the browser."""
+
+    url = serializers.CharField(max_length=5_000)
+    body = serializers.JSONField()
+
+
 class PlanRequestSerializer(serializers.Serializer):
     origin = PointSerializer()
     destination = PointSerializer()
     departure = OffsetDateTimeField()
     load_lb = serializers.FloatField(min_value=0, max_value=MAX_LOAD_LB)
     interval_miles = serializers.ChoiceField(choices=SAMPLING_INTERVALS_MILES, default=25)
+    weather_answers = WeatherAnswerSerializer(many=True, default=list, max_length=20)
 
     def validate_departure(self, value: datetime) -> datetime:
         now = timezone.now()
@@ -58,6 +69,12 @@ class PlanRequestSerializer(serializers.Serializer):
         if value > now + MAX_DEPARTURE_AHEAD:
             raise serializers.ValidationError("Departure must be within the next 7 days.")
         return max(value, now)
+
+    def validate_weather_answers(self, value: list[dict[str, Any]]) -> dict[LatLon, HourlyForecast]:
+        try:
+            return read_relayed(value)
+        except WeatherError as exc:
+            raise serializers.ValidationError(str(exc)) from exc
 
     def validate(self, attrs: dict[str, Any]) -> dict[str, Any]:
         if haversine_m(_latlon(attrs["origin"]), _latlon(attrs["destination"])) < METERS_PER_MILE:

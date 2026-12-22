@@ -19,9 +19,9 @@ class ThreadLocalSessions:
     Sharing it lets every thread reuse open connections instead of paying for a
     new TLS handshake, which takes longer than most of the requests themselves.
 
-    Dropped connections and 5xx answers are retried with backoff. 429 is not: the
-    providers' limits are per minute or per month, so a quick retry would only make
-    the user wait longer for the same error.
+    Dropped connections and 5xx answers are retried with backoff. 429 is not, not even
+    when it names a time to come back (`Retry-After`): urllib3 would sleep through that
+    minute, or that day, with the user's request open.
     """
 
     def __init__(self, retries: int = 2) -> None:
@@ -30,6 +30,7 @@ class ThreadLocalSessions:
             backoff_factor=0.5,
             status_forcelist=(500, 502, 503, 504),
             allowed_methods=frozenset({"GET"}),
+            respect_retry_after_header=False,
             raise_on_status=False,
         )
         self._adapter = HTTPAdapter(max_retries=retry, pool_maxsize=MAX_CONNECTIONS)

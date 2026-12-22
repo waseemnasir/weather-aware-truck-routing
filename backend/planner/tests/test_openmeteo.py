@@ -8,7 +8,13 @@ import responses
 from django.core.cache.backends.locmem import LocMemCache
 
 from planner.domain.geo import LatLon
-from planner.services.openmeteo import FORECAST_URL, OpenMeteoClient, WeatherError
+from planner.services.openmeteo import (
+    FORECAST_URL,
+    OpenMeteoClient,
+    WeatherError,
+    WeatherRefused,
+)
+from planner.tests.fakes import open_meteo_item
 
 NOW = datetime(2026, 12, 22, 14, 20, tzinfo=UTC)
 FIRST_HOUR = int(datetime(2026, 12, 22, 13, tzinfo=UTC).timestamp())  # past_hours=1
@@ -17,28 +23,7 @@ CHICAGO = LatLon(41.8781, -87.6298)
 
 
 def om_item(hours: int = 50, wind: float = 12.0) -> dict:
-    return {
-        "latitude": 0,
-        "longitude": 0,
-        "timezone": "America/Chicago",
-        "utc_offset_seconds": -21_600,
-        "hourly_units": {
-            "time": "unixtime",
-            "wind_speed_10m": "mp/h",
-            "wind_gusts_10m": "mp/h",
-            "rain": "inch",
-            "showers": "inch",
-            "snowfall": "inch",
-        },
-        "hourly": {
-            "time": [FIRST_HOUR + i * 3600 for i in range(hours)],
-            "wind_speed_10m": [wind] * hours,
-            "wind_gusts_10m": [wind + 8] * hours,
-            "rain": [0.02] * hours,
-            "showers": [0.01] * hours,
-            "snowfall": [0.0] * hours,
-        },
-    }
+    return open_meteo_item(FIRST_HOUR, hours, wind)
 
 
 def query(call) -> dict[str, list[str]]:
@@ -109,6 +94,43 @@ def test_large_requests_are_split(mocked, weather):
 
     assert len(mocked.calls) == 2
     assert all(forecast is not None for forecast in forecasts)
+
+
+def test_a_refusal_returns_at_once_with_what_a_browser_could_ask(mocked, weather):
+    mocked.add(
+        responses.GET,
+        FORECAST_URL,
+        json={"error": True, "reason": "Daily API request limit exceeded."},
+        status=429,
+        headers={"Retry-After": "30"},
+    )
+
+    with pytest.raises(WeatherRefused, match="Daily") as caught:
+        weather.hourly_forecasts([DALLAS], NOW + timedelta(hours=10))
+
+    assert len(mocked.calls) == 1  # no second try, and no 30 seconds of sleep
+    assert caught.value.urls == (mocked.calls[0].request.url,)
+
+
+def test_only_the_refused_part_is_asked_again(mocked, weather):
+    places = [LatLon(30 + i * 0.1, -100) for i in range(150)]
+    refused = []
+
+    def answer(request):
+        count = len(parse_qs(urlparse(request.url).query)["latitude"][0].split(","))
+        if count == 50 and not refused:
+            refused.append(request.url)
+            return 429, {}, json.dumps({"reason": "Minutely API request limit exceeded."})
+        return 200, {}, json.dumps([om_item()] * count)
+
+    mocked.add_callback(responses.GET, FORECAST_URL, callback=answer)
+    with pytest.raises(WeatherRefused) as caught:
+        weather.hourly_forecasts(places, NOW + timedelta(hours=10))
+    assert list(caught.value.urls) == refused
+    calls = len(mocked.calls)
+
+    assert all(weather.hourly_forecasts(places, NOW + timedelta(hours=10)))
+    assert len(mocked.calls) == calls + 1
 
 
 def test_errors_carry_the_reason(mocked, weather):

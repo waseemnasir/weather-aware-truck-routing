@@ -1,11 +1,15 @@
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
+from urllib.parse import parse_qs, urlsplit
 
 import pytest
+import responses
+from django.core.cache import caches
 
 from planner.domain.geo import LatLon
+from planner.domain.weather import HOUR_S
 from planner.services import providers
-from planner.services.openmeteo import WeatherError
+from planner.services.openmeteo import FORECAST_URL, OpenMeteoClient, WeatherError
 from planner.services.tomtom import NoRouteFound
 from planner.tests.fakes import (
     DESTINATION,
@@ -17,6 +21,7 @@ from planner.tests.fakes import (
     FakeRouter,
     FakeWeather,
     gale_on_the_direct_road,
+    open_meteo_item,
     route_through,
 )
 
@@ -112,12 +117,58 @@ def test_no_route_is_a_422(client, fakes):
 
 def test_a_weather_outage_is_a_502(client, fakes, monkeypatch):
     def broken(places, until):
-        raise WeatherError("Open-Meteo rate limit reached; try again in a minute")
+        raise WeatherError("Open-Meteo could not be reached (ReadTimeout)")
 
     monkeypatch.setattr(fakes.weather, "hourly_forecasts", broken)
     response = post_plan(client, trip_body())
     assert response.status_code == 502
-    assert "rate limit" in response.json()["detail"]
+    assert "could not be reached" in response.json()["detail"]
+
+
+@pytest.fixture
+def refused(fakes, monkeypatch):
+    """A server whose free calls to Open-Meteo are used up."""
+    client = OpenMeteoClient(cache=caches["default"])
+    monkeypatch.setattr(providers, "weather_client", lambda: client)
+    with responses.RequestsMock() as mocked:
+        reason = {"error": True, "reason": "Daily API request limit exceeded."}
+        mocked.add(responses.GET, FORECAST_URL, json=reason, status=429)
+        yield
+
+
+def ask_from_the_browser(url: str, wind: float) -> dict:
+    places = parse_qs(urlsplit(url).query)["latitude"][0].split(",")
+    this_hour = int(datetime.now(UTC).timestamp()) // HOUR_S * HOUR_S
+    body = [open_meteo_item(this_hour - HOUR_S, 73, wind) for _ in places]
+    return {"url": url, "body": body if len(body) > 1 else body[0]}
+
+
+@pytest.mark.parametrize("path", ["/api/plan", "/api/heatmap"])
+def test_a_refused_server_works_with_weather_from_the_browser(client, refused, path):
+    def post(**changes):
+        return client.post(path, trip_body(**changes), content_type="application/json")
+
+    needed = post()
+    assert needed.status_code == 503
+    assert "Daily" in needed.json()["detail"]
+
+    answers = [ask_from_the_browser(url, wind=33) for url in needed.json()["weather_urls"]]
+    result = post(weather_answers=answers)
+    assert result.status_code == 200
+    if path == "/api/plan":
+        checkpoints = [c for route in result.json()["routes"] for c in route["checkpoints"]]
+        assert {c["weather"]["wind_mph"] for c in checkpoints} == {33}
+    else:
+        assert set(result.json()["wind"]) == {330}
+
+    assert post().status_code == 503  # one browser's weather is not used for the next one
+
+
+def test_made_up_weather_answers_are_a_400(client, fakes):
+    for answer in ({"url": "https://example.com", "body": {}}, {"url": "no address", "body": 7}):
+        response = post_plan(client, trip_body(weather_answers=[answer]))
+        assert response.status_code == 400
+        assert "weather_answers" in response.json()
 
 
 def test_geocode_suggestions(client, fakes):
@@ -129,10 +180,7 @@ def test_geocode_suggestions(client, fakes):
 
 def test_timezone_of_a_place(client, fakes):
     response = client.get("/api/timezone", {"lat": 32.78, "lon": -96.8})
-    data = response.json()
-    assert data["timezone"] == "America/Chicago"
-    assert data["abbreviation"] in {"CST", "CDT"}
-    assert datetime.fromisoformat(data["now"]).utcoffset() is not None
+    assert response.json() == {"timezone": "America/Chicago"}
 
 
 def test_detours_fill_in_when_tomtom_offers_one_route(client, fakes):
