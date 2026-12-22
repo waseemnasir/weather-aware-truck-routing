@@ -8,10 +8,13 @@ from typing import Any
 from planner.domain.checkpoints import checkpoint_spans_m
 from planner.domain.geo import METERS_PER_MILE, Polyline, simplify
 from planner.domain.risk import RiskLevel
+from planner.services.heatmap import HEATMAP_HOURS, Heatmap
 from planner.services.planning import CheckpointPlan, RoutePlan, TripPlan
 from planner.services.tomtom import Place
 
 COORD_DECIMALS = 5  # about 1 m
+SEVERITY_STEPS = 20  # severities travel as whole numbers: 1.55 becomes 31
+NO_FORECAST = -1
 
 
 def iso(moment: datetime) -> str:
@@ -140,4 +143,34 @@ def checkpoint_json(item: CheckpointPlan) -> dict[str, Any]:
             "snow": risk.snow.slug,
             "reasons": list(risk.reasons),
         },
+    }
+
+
+def heatmap_json(heatmap: Heatmap) -> dict[str, Any]:
+    """The whole forecast in one answer, so moving the time slider needs no more requests.
+
+    `metrics` holds one flat list per layer, hour by hour and cell by cell, in
+    1/SEVERITY_STEPS of a risk level. Severities are rounded down, so the whole
+    part always is the risk level.
+    """
+    grid = heatmap.grid
+    metrics: dict[str, list[int]] = {"overall": [], "wind": [], "rain": [], "snow": []}
+    for frame in heatmap.frames:
+        for cell in frame:
+            for name, values in metrics.items():
+                values.append(int(getattr(cell, name) * SEVERITY_STEPS) if cell else NO_FORECAST)
+    return {
+        "departure": iso(heatmap.departure),
+        "hours": HEATMAP_HOURS,
+        "steps_per_level": SEVERITY_STEPS,
+        "cols": grid.cols,
+        "rows": grid.rows,
+        "bounds": {
+            "west": grid.northwest.lon,
+            "north": grid.northwest.lat,
+            "east": grid.southeast.lon,
+            "south": grid.southeast.lat,
+        },
+        "cells": list(grid.cells),
+        "metrics": metrics,
     }

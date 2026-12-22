@@ -51,6 +51,26 @@ class Bands:
             return RiskLevel.MODERATE
         return RiskLevel.LOW
 
+    def severity(self, value: float) -> float:
+        """`value` on a continuous 0-5 scale whose whole part is its risk level.
+
+        30 mph of wind is halfway through Moderate, so 1.5. The heatmap blends
+        colours along this scale without moving the edges between levels.
+        """
+        level = self.classify(value)
+        edges = (0.0, self.moderate, self.high, self.severe, self.no_travel)
+        start = edges[level]
+        # No Travel has no upper edge; scale it like the Severe band below it.
+        width = (
+            self.no_travel - self.severe
+            if level is RiskLevel.NO_TRAVEL
+            else edges[level + 1] - start
+        )
+        return level + min(_JUST_BELOW_ONE, max(0.0, value - start) / width)
+
+
+_JUST_BELOW_ONE = 0.999  # keeps a value at the very top of a band inside that band
+
 
 # The table from the brief.
 WIND_MPH = Bands(moderate=25, high=35, severe=45, no_travel=55, no_travel_includes_edge=True)
@@ -113,3 +133,26 @@ def assess(conditions: Conditions, load_lb: float) -> RiskAssessment:
         if snow == level:
             reasons.append(f"Snow {conditions.snow_in_hr:.2f} in/hr ({level.label})")
     return RiskAssessment(level=level, wind=wind, rain=rain, snow=snow, reasons=tuple(reasons))
+
+
+@dataclass(frozen=True)
+class Severity:
+    """The same risk as `assess`, on the continuous 0-5 scale the heatmap draws."""
+
+    wind: float  # after the load rules
+    rain: float
+    snow: float
+
+    @property
+    def overall(self) -> float:
+        return max(self.wind, self.rain, self.snow)
+
+
+def severity(conditions: Conditions, load_lb: float) -> Severity:
+    base_wind = WIND_MPH.classify(conditions.wind_mph)
+    raised_by = wind_level_for_load(base_wind, load_lb) - base_wind
+    return Severity(
+        wind=WIND_MPH.severity(conditions.wind_mph) + raised_by,
+        rain=RAIN_IN_PER_HR.severity(conditions.rain_in_hr),
+        snow=SNOW_IN_PER_HR.severity(conditions.snow_in_hr),
+    )

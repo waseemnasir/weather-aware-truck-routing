@@ -7,6 +7,7 @@ from planner.domain.risk import (
     Conditions,
     RiskLevel,
     assess,
+    severity,
 )
 
 LOW, MODERATE, HIGH, SEVERE, NO_TRAVEL = RiskLevel
@@ -123,3 +124,25 @@ def test_level_labels():
         "No Travel",
     ]
     assert NO_TRAVEL.slug == "no_travel"
+
+
+def test_severity_places_a_value_inside_its_band():
+    calm = {"rain_in_hr": 0, "snow_in_hr": 0}
+    assert severity(Conditions(wind_mph=30, **calm), 0).overall == pytest.approx(1.5)
+    # 40 mph is halfway through High; a 42,000 lb load raises it one level.
+    assert severity(Conditions(wind_mph=40, **calm), 42_000).overall == pytest.approx(2.5 + 1)
+
+
+@pytest.mark.parametrize("load_lb", [0, 30_000, 30_001, 40_000, 40_001])
+def test_severity_never_disagrees_with_the_rules(load_lb):
+    winds = [*(step / 2 for step in range(150)), 24.9, 34.9, 44.9, 54.9, 200]
+    rains = [0, 0.05, 0.10, 0.2, 0.25, 0.4, 0.50, 0.9, 1.00, 1.01, 4]
+    snows = [0, 0.3, 0.5, 0.9, 1.0, 1.7, 2.0, 2.9, 3.0, 3.01, 9]
+    for wind in winds:
+        for rain, snow in zip(rains, snows, strict=True):
+            conditions = Conditions(wind_mph=wind, rain_in_hr=rain, snow_in_hr=snow)
+            rules, scale = assess(conditions, load_lb), severity(conditions, load_lb)
+            assert int(scale.wind) == rules.wind
+            assert int(scale.rain) == rules.rain
+            assert int(scale.snow) == rules.snow
+            assert int(scale.overall) == rules.level

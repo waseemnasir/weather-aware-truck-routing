@@ -152,3 +152,28 @@ def test_one_route_only_is_flagged(client, fakes):
     plan = post_plan(client, trip_body()).json()
     assert plan["warnings"] == ["Only 1 distinct truck route found for this trip."]
     assert LatLon(*reversed(plan["routes"][0]["segments"][0]["coordinates"][0])) == ORIGIN
+
+
+def test_heatmap_covers_48_hours_with_the_plans_routes(client, fakes):
+    body = trip_body()
+    post_plan(client, body)
+    response = client.post("/api/heatmap", body, content_type="application/json")
+
+    assert response.status_code == 200
+    heatmap = response.json()
+    assert heatmap["hours"] == 48
+    assert set(heatmap["metrics"]) == {"overall", "wind", "rain", "snow"}
+    for values in heatmap["metrics"].values():
+        assert len(values) == 49 * len(heatmap["cells"])
+    assert max(heatmap["cells"]) < heatmap["cols"] * heatmap["rows"]
+    # 50 mph with a 20,000 lb load is Severe: whole part 3 of the severity.
+    assert max(heatmap["metrics"]["overall"]) // heatmap["steps_per_level"] == 3
+    assert heatmap["bounds"]["west"] < -100 < heatmap["bounds"]["east"]
+    assert heatmap["bounds"]["south"] < 30 < 33 < heatmap["bounds"]["north"]
+    assert len(fakes.router.calls) == 1  # the plan's routes were reused
+
+
+def test_heatmap_errors_match_the_plans(client, fakes):
+    fakes.router.error = NoRouteFound("No truck route found between these places")
+    response = client.post("/api/heatmap", trip_body(), content_type="application/json")
+    assert response.status_code == 422

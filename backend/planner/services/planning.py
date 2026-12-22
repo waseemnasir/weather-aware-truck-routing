@@ -69,7 +69,7 @@ class TripPlan:
 def plan_trip(
     trip: Trip, *, router: Router, weather: Weather, route_cache: BaseCache | None = None
 ) -> TripPlan:
-    routes = _routes(trip, router, route_cache)
+    routes = trip_routes(trip, router, route_cache)
     placed = [place_checkpoints(route, trip.departure, trip.interval_miles) for route in routes]
     everything = [checkpoint for checkpoints in placed for checkpoint in checkpoints]
     # One batched weather lookup for every checkpoint of every route.
@@ -97,9 +97,9 @@ def plan_trip(
     return TripPlan(trip, tuple(plans), tuple(ranking), reasons, _warnings(plans))
 
 
-def _routes(trip: Trip, router: Router, cache: BaseCache | None) -> list[RouteOption]:
-    """Routes for the trip, reused for a few minutes so changing the sampling
-    interval does not cost another routing call."""
+def trip_routes(trip: Trip, router: Router, cache: BaseCache | None) -> list[RouteOption]:
+    """Routes for the trip, reused for a few minutes: the heatmap and a change of
+    sampling interval need the same routes and should not cost another routing call."""
     o, d = trip.origin, trip.destination
     key = (
         f"routes:{o.lat:.4f},{o.lon:.4f}:{d.lat:.4f},{d.lon:.4f}:"
