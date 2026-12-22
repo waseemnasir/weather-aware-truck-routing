@@ -44,9 +44,10 @@ flowchart LR
 ```
 
 1. **Routes.** TomTom returns the fastest truck route and two alternatives for the
-   vehicle's weight. If it offers fewer than three distinct ones, the API routes
-   through points beside the trip and keeps detours that share less than 80% of
-   their corridor with another route and take at most 1.5 times as long.
+   vehicle's weight. If it offers fewer than three distinct ones, the API asks for the
+   fastest route that keeps off the middle of those already found. A detour counts when it
+   shares less than 80% of its corridor with another route and takes at most 1.5 times as
+   long as the fastest.
 2. **Checkpoints and ETAs.** A checkpoint every N miles, plus the destination. ETAs
    follow TomTom's own timing, given about every five miles, so city streets and
    interstates keep their own speeds instead of one trip-wide average.

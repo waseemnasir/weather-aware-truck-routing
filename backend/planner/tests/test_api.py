@@ -185,7 +185,10 @@ def test_timezone_of_a_place(client, fakes):
 
 def test_detours_fill_in_when_tomtom_offers_one_route(client, fakes):
     fakes.router.routes = [DIRECT]
-    fakes.router.detour = lambda via: route_through(ORIGIN, via, DESTINATION)
+    # Another road for every route that is known already.
+    fakes.router.detour = lambda boxes: route_through(
+        ORIGIN, LatLon(31.5, -100 + len(boxes) / 2), DESTINATION
+    )
     plan = post_plan(client, trip_body()).json()
     assert [route["id"] for route in plan["routes"]] == ["A", "B", "C"]
     assert plan["warnings"] == []

@@ -19,17 +19,17 @@ class ThreadLocalSessions:
     Sharing it lets every thread reuse open connections instead of paying for a
     new TLS handshake, which takes longer than most of the requests themselves.
 
-    Dropped connections and 5xx answers are retried with backoff. 429 is not, not even
-    when it names a time to come back (`Retry-After`): urllib3 would sleep through that
-    minute, or that day, with the user's request open.
+    Dropped connections and 5xx answers are retried with backoff. 429 is retried only when
+    the provider's limit is per second (`retry_429`). A `Retry-After` is never waited for:
+    urllib3 would sleep through that minute, or that day, with the user's request open.
     """
 
-    def __init__(self, retries: int = 2) -> None:
+    def __init__(self, retries: int = 2, *, retry_429: bool = False) -> None:
         retry = Retry(
             total=retries,
             backoff_factor=0.5,
-            status_forcelist=(500, 502, 503, 504),
-            allowed_methods=frozenset({"GET"}),
+            status_forcelist=(500, 502, 503, 504, *((429,) if retry_429 else ())),
+            allowed_methods=frozenset({"GET", "POST"}),  # TomTom's POST only reads, too
             respect_retry_after_header=False,
             raise_on_status=False,
         )

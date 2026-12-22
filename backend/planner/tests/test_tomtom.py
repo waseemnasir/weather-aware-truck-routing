@@ -1,3 +1,4 @@
+import json
 import re
 import uuid
 from datetime import UTC, datetime, timedelta
@@ -7,6 +8,7 @@ import pytest
 import responses
 from django.core.cache.backends.locmem import LocMemCache
 
+from planner.domain.alternatives import Box
 from planner.domain.geo import LatLon
 from planner.services.tomtom import (
     NoRouteFound,
@@ -133,12 +135,17 @@ def test_a_departure_about_now_is_sent_as_now(mocked, router):
     assert request_of(mocked.calls[0])[1]["departAt"] == ["now"]
 
 
-def test_via_points_turn_off_alternatives(mocked, router):
-    mocked.add(responses.GET, ROUTE_URL, json={"routes": [tt_route()]})
-    router.truck_routes(DALLAS, CHICAGO, departure=NOW, load_lb=0, via=[LatLon(36.0, -95.0)])
-    path, q = request_of(mocked.calls[0])
-    assert path.count(":") == 2
-    assert q["maxAlternatives"] == ["0"]
+def test_areas_to_avoid_are_posted_and_get_one_route(mocked, router):
+    mocked.add(responses.POST, ROUTE_URL, json={"routes": [tt_route()]})
+    area = Box(LatLon(36.0, -95.0), LatLon(37.0, -94.0))
+    router.truck_routes(DALLAS, CHICAGO, departure=NOW, load_lb=0, avoid=[area])
+    assert request_of(mocked.calls[0])[1]["maxAlternatives"] == ["0"]
+    assert json.loads(mocked.calls[0].request.body)["avoidAreas"]["rectangles"] == [
+        {
+            "southWestCorner": {"latitude": 36.0, "longitude": -95.0},
+            "northEastCorner": {"latitude": 37.0, "longitude": -94.0},
+        }
+    ]
 
 
 @pytest.mark.parametrize(

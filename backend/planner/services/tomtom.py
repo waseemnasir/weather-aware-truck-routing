@@ -19,6 +19,7 @@ import requests
 from django.core.cache import caches
 from django.core.cache.backends.base import BaseCache
 
+from planner.domain.alternatives import Box
 from planner.domain.geo import LatLon, Polyline
 from planner.domain.route import RouteOption, TimeProfile
 from planner.services.http import ThreadLocalSessions
@@ -87,7 +88,7 @@ class TomTomRouter:
         if not api_key:
             raise RoutingError("TomTom API key is missing (set TOMTOM_API_KEY)")
         self._api_key = api_key
-        self._sessions = sessions or ThreadLocalSessions()
+        self._sessions = sessions or ThreadLocalSessions(retry_429=True)
         self._timeout_s = timeout_s
         self._clock = clock or (lambda: datetime.now(UTC))
 
@@ -99,15 +100,11 @@ class TomTomRouter:
         departure: datetime,
         load_lb: float,
         max_alternatives: int = 2,
-        via: Sequence[LatLon] = (),
+        avoid: Sequence[Box] = (),
     ) -> list[RouteOption]:
-        """The fastest truck route plus up to `max_alternatives` alternatives.
-
-        TomTom offers alternatives only between two points, so a request with
-        `via` points returns a single route.
-        """
-        stops = (origin, *via, destination)
-        locations = ":".join(f"{stop.lat:.6f},{stop.lon:.6f}" for stop in stops)
+        """The fastest truck route plus up to `max_alternatives` alternatives, or only the
+        fastest one that keeps off the areas to `avoid`."""
+        locations = ":".join(f"{stop.lat:.6f},{stop.lon:.6f}" for stop in (origin, destination))
         params: dict[str, Any] = {
             "key": self._api_key,
             "travelMode": "truck",
@@ -117,13 +114,19 @@ class TomTomRouter:
             "routeType": "fastest",
             "traffic": "true",
             "departAt": self._depart_at(departure),
-            "maxAlternatives": 0 if via else max_alternatives,
+            "maxAlternatives": 0 if avoid else max_alternatives,
             "instructionsType": "coded",  # for the road numbers
             "extendedRouteRepresentation": ["distance", "travelTime"],  # for the timing
         }
         try:
-            response = self._sessions.get().get(
-                ROUTE_URL.format(locations=locations), params=params, timeout=self._timeout_s
+            response = self._sessions.get().request(
+                "POST" if avoid else "GET",  # areas do not fit in the address
+                ROUTE_URL.format(locations=locations),
+                params=params,
+                json={"avoidAreas": {"rectangles": [_rectangle(box) for box in avoid]}}
+                if avoid
+                else None,
+                timeout=self._timeout_s,
             )
         except requests.RequestException as exc:
             raise RoutingError(f"TomTom could not be reached ({exc.__class__.__name__})") from exc
@@ -196,6 +199,14 @@ class TomTomGeocoder:
         if response.status_code != 200:
             raise _error(response)
         return _unique(parse_place(item) for item in response.json().get("results", []))
+
+
+def _rectangle(box: Box) -> dict[str, dict[str, float]]:
+    southwest, northeast = box
+    return {
+        "southWestCorner": {"latitude": southwest.lat, "longitude": southwest.lon},
+        "northEastCorner": {"latitude": northeast.lat, "longitude": northeast.lon},
+    }
 
 
 def parse_route(item: dict[str, Any]) -> RouteOption:

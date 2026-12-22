@@ -6,6 +6,7 @@ from collections.abc import Callable, Sequence
 from datetime import UTC, datetime
 from typing import Any
 
+from planner.domain.alternatives import Box
 from planner.domain.geo import METERS_PER_MILE, LatLon, Polyline
 from planner.domain.route import RouteOption, TimeProfile
 from planner.domain.weather import HOUR_S, HourlyForecast
@@ -35,12 +36,12 @@ def gale_on_the_direct_road(place: LatLon) -> float:
 
 
 class FakeRouter:
-    """Answers like TomTomRouter: `routes` for a plain request, `detour(via)` for a via request."""
+    """Answers like TomTomRouter: `routes`, or `detour(boxes)` when there are areas to avoid."""
 
     def __init__(
         self,
         routes: Sequence[RouteOption],
-        detour: Callable[[LatLon], RouteOption | None] | None = None,
+        detour: Callable[[Sequence[Box]], RouteOption | None] | None = None,
     ) -> None:
         self.routes = list(routes)
         self.detour = detour
@@ -55,15 +56,15 @@ class FakeRouter:
         departure: datetime,
         load_lb: float,
         max_alternatives: int = 2,
-        via: Sequence[LatLon] = (),
+        avoid: Sequence[Box] = (),
     ) -> list[RouteOption]:
         self.calls.append(
-            {"via": tuple(via), "max_alternatives": max_alternatives, "load_lb": load_lb}
+            {"avoid": tuple(avoid), "max_alternatives": max_alternatives, "load_lb": load_lb}
         )
         if self.error is not None:
             raise self.error
-        if via:
-            route = self.detour(via[0]) if self.detour else None
+        if avoid:
+            route = self.detour(avoid) if self.detour else None
             if route is None:
                 raise RoutingError("No truck route found between these places")
             return [route]

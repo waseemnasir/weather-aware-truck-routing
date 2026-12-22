@@ -1,18 +1,21 @@
-"""Telling routes apart, and detour points for when the provider offers too few."""
+"""Telling routes apart, and what to keep off to find another one."""
 
 from __future__ import annotations
 
 import math
-from collections.abc import Sequence
+from typing import NamedTuple
 
 from planner.domain.geo import METERS_PER_DEGREE, LatLon, Polyline
 
 CELL_DEG = 0.01  # about 1 km
 SAMPLE_STEP_M = 500.0
-# Sideways offsets for detour points, as a share of the straight-line trip length.
-DETOUR_OFFSETS = (0.15, -0.15, 0.3, -0.3)
 
 Corridor = frozenset[tuple[int, int]]
+
+
+class Box(NamedTuple):
+    southwest: LatLon
+    northeast: LatLon
 
 
 def corridor_cells(
@@ -34,27 +37,12 @@ def shared_share(candidate: Corridor, other: Corridor) -> float:
     return len(candidate & other) / len(candidate)
 
 
-def detour_points(
-    origin: LatLon, destination: LatLon, offsets: Sequence[float] = DETOUR_OFFSETS
-) -> list[LatLon]:
-    """Points beside the middle of the straight origin-destination line.
-
-    Each offset is a share of the straight-line length; positive offsets lie to
-    the left of the direction of travel. Routing through one of these points
-    gives an alternative that uses a different corridor.
-    """
-    mid_lat = (origin.lat + destination.lat) / 2
-    x_scale = math.cos(math.radians(mid_lat)) * METERS_PER_DEGREE  # metres per degree of lon
-    dx = (destination.lon - origin.lon) * x_scale
-    dy = (destination.lat - origin.lat) * METERS_PER_DEGREE
-    length = math.hypot(dx, dy)
-    if length == 0:
-        return []
-    left_x, left_y = -dy / length, dx / length
-    return [
-        LatLon(
-            origin.lat + (dy / 2 + left_y * share * length) / METERS_PER_DEGREE,
-            origin.lon + (dx / 2 + left_x * share * length) / x_scale,
-        )
-        for share in offsets
-    ]
+def middle_box(line: Polyline, side_m: float) -> Box:
+    """A square around the middle of a route. A route that keeps off it runs elsewhere."""
+    middle = line.point_at(line.length_m / 2)
+    half_lat = side_m / 2 / METERS_PER_DEGREE
+    half_lon = half_lat / math.cos(math.radians(middle.lat))
+    return Box(
+        LatLon(middle.lat - half_lat, middle.lon - half_lon),
+        LatLon(middle.lat + half_lat, middle.lon + half_lon),
+    )
