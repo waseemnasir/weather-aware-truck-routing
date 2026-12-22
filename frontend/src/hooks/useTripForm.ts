@@ -40,6 +40,9 @@ export function useTripForm(onPlan: (trip: Trip) => void) {
     setDepartureZone(zone);
     if (!departureEdited) setDeparture(nextQuarterHour(zone));
   }
+  // "As soon as possible" is the same moment everywhere. A time that was typed in means
+  // nothing without its zone.
+  const ready = !departureEdited || !timezone.isLoading;
 
   const load = Number(loadText);
   const loadValid =
@@ -75,10 +78,10 @@ export function useTripForm(onPlan: (trip: Trip) => void) {
     if (trip) preparePlan(trip.request);
   });
   useEffect(() => {
-    if (!origin || !destination || timezone.isLoading) return;
+    if (!origin || !destination || !ready) return;
     const timer = setTimeout(() => prepare(), PREPARE_AFTER_MS);
     return () => clearTimeout(timer);
-  }, [origin, destination, departure, zone, loadText, interval, timezone.isLoading]);
+  }, [origin, destination, departure, zone, loadText, interval, ready]);
 
   return {
     origin,
@@ -100,8 +103,7 @@ export function useTripForm(onPlan: (trip: Trip) => void) {
     },
     zone,
     zoneState: timezone.status,
-    // The departure means nothing without its zone.
-    ready: !timezone.isLoading,
+    ready,
     loadText,
     setLoadText,
     load,
