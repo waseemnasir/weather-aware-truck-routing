@@ -7,18 +7,28 @@ truck gets there**, and recommends one with its reasons.
 
 **Live app:** _link added with the deploy_ · **Walkthrough:** _link added with the video_
 
-![Dallas to Nashville on 22 December 2026, nine hours after departure](docs/screenshot.jpg)
+![A trip from New Orleans to Atlanta: three routes draw themselves, the recommended one
+appears on a road sign, and the truck drives through the forecast](docs/preview.webp)
 
-_Dallas to Nashville with 45,000 lb on 22 December 2026. The fastest route crosses 25 miles
-of High risk, so the app recommends Route B: two and a half hours longer, with no High or
-Severe miles and the lowest average risk._
+_New Orleans to Atlanta with 45,000 lb on 23 December 2026. The fastest route crosses 25
+miles of Severe risk, so the app recommends one that takes 18 minutes longer and is Low risk
+for all but 25 of its 489 miles._
 
-- Three truck routes from TomTom, drawn with their risk along the way.
-- Weather every 10, 25 or 50 miles at the truck's ETA, classified by the brief's
-  wind, rain, snow and load rules.
-- A recommendation that says why, e.g. _"vs Route A: 25 fewer High-risk miles (0 vs 25)"_.
-- A weather heatmap along the corridor with a 0–48 hour slider that also shows
-  where the truck will be at that hour.
+- **Three truck routes** from TomTom, drawn with their risk along the way.
+- **Weather at the truck's ETA** every 10, 25 or 50 miles, classified by the brief's wind,
+  rain, snow and load rules.
+- **A recommendation on a guide sign** that says why, e.g. _"vs Route A: 25 fewer Severe
+  miles (0 vs 25)"_. The sign turns red when even the best route is not safe to drive.
+- **A weather heatmap** along the corridor for the next 48 hours. Press play, or drag the
+  slider: the storms move and the truck drives to where it will be at that hour. The slider
+  itself shows the risk on the way and how much of the corridor is affected, hour by hour.
+- **Made for a phone in a cab too.** The panel becomes a sheet that slides over the map.
+  Everything works with the keyboard, and animations respect the reduced-motion setting.
+
+![The trip on a phone: the map, the recommendation and the checkpoints](docs/phone.webp)
+
+_The same trip leaving eleven hours earlier. Every route meets No Travel rain, so the sign is
+red and the app suggests leaving later._
 
 ## How it works
 
@@ -30,6 +40,7 @@ flowchart LR
     api --> rules["domain/<br/>checkpoints · risk · ranking"]
     rules -- "routes, ETAs, risk, reasons" --> map[Map and panel]
     map -- "POST /api/heatmap" --> api
+    map -. "only when the server has used up<br/>its free weather calls" .-> meteo
 ```
 
 1. **Routes.** TomTom returns the fastest truck route and two alternatives for the
@@ -40,7 +51,11 @@ flowchart LR
    follow TomTom's own timing, given about every five miles, so city streets and
    interstates keep their own speeds instead of one trip-wide average.
 3. **Weather and risk.** One batched forecast lookup covers every checkpoint of every
-   route. Each checkpoint takes the worst of its wind, rain and snow levels.
+   route. Each checkpoint takes the worst of its wind, rain and snow levels. Open-Meteo counts
+   its free calls [per IP address](https://github.com/open-meteo/open-meteo/discussions/853),
+   and free hosting shares one with strangers. So when the server is refused, it answers 503
+   with the exact requests it still needs; the browser makes them from its own address and
+   sends the answers along with the trip. The rules still run in one place, on the server.
 4. **Recommendation.** Each checkpoint speaks for the road halfway to its neighbours,
    so miles by risk level always add up to the route length. Routes are then ranked.
 5. **Heatmap.** An even grid of up to 200 points over the corridor plus every checkpoint,
@@ -78,6 +93,9 @@ The rules live in [`risk.py`](backend/planner/domain/risk.py) and
 - **Vehicle:** 35,000 lb empty truck plus the load, limited to 65 mph.
 - **Departure** is entered in the origin's local time; each ETA is shown in the
   checkpoint's own time zone. Hour 0 of the slider is the departure.
+- **Very long trips:** with more than 400 checkpoints (over about 1,300 miles at the 10-mile
+  setting) each one takes the weather of the nearest 25-mile point, which keeps a plan
+  within the free forecast limit. The app says so.
 
 ## API
 
@@ -100,7 +118,9 @@ The rules live in [`risk.py`](backend/planner/domain/risk.py) and
 ```
 
 Errors carry a readable `detail`: 400 for bad input, 422 when no truck route exists,
-429 for too many requests, 502 when a provider is down.
+429 for too many requests, 502 when a provider is down. A 503 with `weather_urls` asks the
+client to fetch those forecasts and post the trip again with
+`"weather_answers": [{"url": "…", "body": "…"}]`.
 
 ## Performance
 
@@ -108,11 +128,17 @@ Errors carry a readable `detail`: 400 for bad input, 422 when no truck route exi
   500 miles and about 5 for 1,000. The app asks as soon as the form is complete, so the
   answer is usually there when the button is pressed.
 - **The slider never waits.** All 48 hours arrive in one answer, about 25 KB (gzip) for a
-  typical trip. The browser blends points and hours itself, about 3 ms per step.
-- **The map updates in place.** Hovering, switching routes and moving the slider never
-  re-render the page, and routes appear before the basemap has finished loading.
-- **Small start.** The form needs about 110 KB (gzip); the map code loads on demand.
-- **Caching.** Routes are kept for 10 minutes and forecasts for 30, so changing the
+  typical trip. The browser blends points and hours itself. Which points a pixel mixes is
+  worked out once, in a web worker; after that a frame takes 1 ms, or 4 ms coast to coast.
+- **60 frames a second** on a laptop with integrated graphics while playing, dragging the
+  slider, and switching routes or layers, even from Seattle to Miami with 1,054 checkpoints.
+  With the processor slowed down four times to stand in for a cheap phone, playing still runs
+  close to 60 and dragging at 30.
+- **Nothing waits for the first plan.** Shaders are compiled while the page loads, and
+  checkpoint rows out of sight are not laid out or painted.
+- **Small start.** The form needs about 120 KB of JavaScript (gzip); the map code loads on
+  demand.
+- **Caching.** Routes are kept for 10 minutes and forecasts for an hour, so changing the
   sampling interval costs no routing call. A stalled weather request is dropped after six
   seconds and asked again.
 
@@ -121,13 +147,15 @@ Errors carry a readable `detail`: 400 for bad input, 422 when no truck route exi
 ```
 backend/                 Django 5.2 + Django REST Framework, no database
   planner/domain/        the rules: plain Python, no Django, no network
-  planner/services/      TomTom and Open-Meteo clients, planning, heatmap
+  planner/services/      TomTom and Open-Meteo clients, weather relay, planning, heatmap
   planner/api/           endpoints, validation, JSON
   planner/tests/         pytest, with offline fakes for both providers
 frontend/                React 19 + TypeScript + Vite + Tailwind
-  src/map/               MapLibre map, heatmap layer, forecast slider
-  src/components/        form, results, checkpoint table
-  src/lib/               pure helpers with unit tests
+  src/map/               MapLibre map, heatmap layer, time slider with the truck
+  src/components/        trip form, road sign, route cards, checkpoint list
+  src/hooks/             form state and other React hooks
+  src/lib/               pure helpers with unit tests, and the heatmap's worker
+  src/api/               typed client, queries, and the browser's side of the weather relay
 render.yaml              deploys both to Render
 ```
 
@@ -173,6 +201,8 @@ site pings it on load, and an uptime monitor calling `/api/health` keeps it awak
   name the first safe departure.
 - Weather between two checkpoints is not counted. Thunderstorms are small, so on stormy
   days the 10-mile setting is worth it. Forecast models themselves see 3–25 km cells.
+- Open-Meteo's free plan is for non-commercial use and answers for 10,000 places a day per
+  address; a trip with its heatmap takes about 210. A product would use its paid plan.
 - Place search is free for 2,500 requests a month. After that the app falls back to
   TomTom's Geocoding API, which needs whole names.
 - Not covered by the brief's rules, but relevant to trucks: ice, visibility, road closures
