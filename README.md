@@ -10,9 +10,8 @@ truck gets there**, and recommends one with its reasons.
 ![A trip from New Orleans to Atlanta: three routes draw themselves, the recommended one
 appears on a road sign, and the truck drives through the forecast](docs/preview.webp)
 
-_New Orleans to Atlanta with 45,000 lb on 23 December 2026. The fastest route crosses 25
-miles of Severe risk, so the app recommends one that takes 18 minutes longer and is Low risk
-for all but 25 of its 489 miles._
+_New Orleans to Atlanta with 45,000 lb on 23 December 2026. The fastest route drives into 25
+miles of Severe rain, so the app recommends one that takes 17 minutes longer and has none._
 
 - **Three truck routes** from TomTom, drawn with their risk along the way.
 - **Weather at the truck's ETA** every 10, 25 or 50 miles, classified by the brief's wind,
