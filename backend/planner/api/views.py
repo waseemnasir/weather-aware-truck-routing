@@ -64,7 +64,7 @@ def provider_errors() -> Iterator[None]:
 
 @api_view(["GET"])
 def health(request: Request) -> Response:
-    """Liveness check; the frontend also calls it on load to wake a sleeping server."""
+    """Liveness check; the frontend also calls it on load, to start an idle server."""
     return Response({"status": "ok"})
 
 

@@ -10,7 +10,6 @@ import {
 } from "react";
 import { ApiError } from "./api/client";
 import { isWaiting, sameEnds, usePlan, useTimezone } from "./api/queries";
-import { useServerStarting } from "./api/server";
 import type { CheckpointRef, Plan } from "./api/types";
 import { CheckpointTable } from "./components/CheckpointTable";
 import { Collapse } from "./components/Collapse";
@@ -27,8 +26,6 @@ import { BROWSER_ZONE, refreshDeparture } from "./lib/time";
 
 const TripMap = lazy(() => import("./map/TripMap"));
 
-const STARTING =
-  "Starting the server. It sleeps when nobody uses it, so the first answer can take a minute.";
 const BUSY = "The weather service is busy. It answers again within a minute…";
 
 export function App() {
@@ -36,7 +33,6 @@ export function App() {
   const planQuery = usePlan(trip?.request ?? null);
   const plan = planQuery.data;
   const planning = planQuery.isFetching;
-  const starting = useServerStarting();
   const zone = useTimezone(trip?.origin ?? null).data?.timezone ?? BROWSER_ZONE;
 
   const form = useTripForm(planTrip);
@@ -136,12 +132,6 @@ export function App() {
         </header>
 
         <div className="grow px-4 pb-4 sm:px-5">
-          <Collapse open={starting && formOpen}>
-            <p className="mb-3 flex items-center gap-3 rounded-2xl bg-ink px-4 py-3 text-[13px] leading-snug text-white">
-              <span aria-hidden className="lane w-10 shrink-0" data-moving />
-              {STARTING}
-            </p>
-          </Collapse>
           <Collapse open={formOpen}>
             {plan && (
               <div className="flex items-center justify-between pb-2">
@@ -172,11 +162,7 @@ export function App() {
           </Collapse>
 
           <p role="status" className="sr-only">
-            {starting
-              ? STARTING
-              : planning
-                ? "Finding truck routes and the weather along them"
-                : plan && answer(plan)}
+            {planning ? "Finding truck routes and the weather along them" : plan && answer(plan)}
           </p>
 
           {planQuery.isError && !planning && (
@@ -196,7 +182,7 @@ export function App() {
 
           {planning && !plan && (
             <div className="mt-4">
-              <PlanSkeleton delay={starting ? STARTING : isWaiting(planQuery) ? BUSY : null} />
+              <PlanSkeleton delay={isWaiting(planQuery) ? BUSY : null} />
             </div>
           )}
 

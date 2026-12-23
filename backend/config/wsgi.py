@@ -1,4 +1,4 @@
-"""WSGI entry point, used by gunicorn: `gunicorn config.wsgi`."""
+"""WSGI entry point: the host serves `application`."""
 
 import os
 

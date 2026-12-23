@@ -10,7 +10,6 @@ import type { PixelMix } from "../lib/heatmap";
 import { mixInWorker } from "../lib/mixInWorker";
 import { ApiError, api } from "./client";
 import { askInstead, postTrip } from "./relay";
-import { whenUp } from "./server";
 import type { HeatmapData, Place, Plan, PlanRequest, TimezoneInfo } from "./types";
 
 /**
@@ -37,11 +36,10 @@ export function usePlaceSuggestions(text: string, enabled: boolean) {
   const query = useDebouncedValue(text.trim(), 250);
   return useQuery<Place[]>({
     queryKey: ["geocode", query.toLowerCase()],
-    queryFn: whenUp((signal) =>
+    queryFn: ({ signal }) =>
       api<{ results: Place[] }>(`/api/geocode?q=${encodeURIComponent(query)}`, { signal }).then(
         (data) => data.results,
       ),
-    ),
     enabled: enabled && query.length >= 3,
     staleTime: Infinity,
     placeholderData: keepPreviousData,
@@ -52,14 +50,13 @@ export function usePlaceSuggestions(text: string, enabled: boolean) {
 export function useTimezone(place: Place | null) {
   return useQuery<TimezoneInfo>({
     queryKey: ["timezone", place?.lat, place?.lon],
-    queryFn: whenUp((signal) =>
+    queryFn: ({ signal }) =>
       api<TimezoneInfo>(`/api/timezone?lat=${place?.lat}&lon=${place?.lon}`, { signal }).catch(
         async (error: unknown) => {
           const [answer] = await askInstead(error, signal);
           return answer!.body as TimezoneInfo; // Open-Meteo names the zone in the same field
         },
       ),
-    ),
     enabled: place !== null,
     staleTime: 60 * 60 * 1000,
     ...patiently,
@@ -69,7 +66,7 @@ export function useTimezone(place: Place | null) {
 function planOptions(request: PlanRequest | null) {
   return queryOptions<Plan>({
     queryKey: ["plan", request],
-    queryFn: whenUp((signal) => postTrip<Plan>("/api/plan", request!, signal)),
+    queryFn: ({ signal }) => postTrip<Plan>("/api/plan", request!, signal),
     staleTime: 5 * 60 * 1000,
     ...patiently,
   });
@@ -118,10 +115,10 @@ export interface Forecast {
 export function useHeatmap(request: PlanRequest, ready: boolean) {
   return useQuery<Forecast>({
     queryKey: ["heatmap", request],
-    queryFn: whenUp(async (signal) => {
+    queryFn: async ({ signal }) => {
       const data = await postTrip<HeatmapData>("/api/heatmap", request, signal);
       return { data, mix: await mixInWorker(data) };
-    }),
+    },
     enabled: ready,
     staleTime: 10 * 60 * 1000,
     placeholderData: keepPreviousData, // no gap while the sampling changes

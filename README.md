@@ -5,7 +5,7 @@ time. Enter an origin, a destination, a departure and a load; the app compares
 three truck routes, checks the forecast at every checkpoint **for the moment the
 truck gets there**, and recommends one with its reasons.
 
-**Live app:** _link added with the deploy_ · **Walkthrough:** _link added with the video_
+**Live app:** <https://waseem-truck-routing.vercel.app> · **Walkthrough:** _link added with the video_
 
 ![A trip from New Orleans to Atlanta: three routes draw themselves, the recommended one
 appears on a road sign, and the truck drives through the forecast](docs/preview.webp)
@@ -161,7 +161,7 @@ frontend/                React 19 + TypeScript + Vite + Tailwind
   src/hooks/             form state and other React hooks
   src/lib/               pure helpers with unit tests, and the heatmap's worker
   src/api/               typed client, queries, and the browser's side of the weather relay
-render.yaml              deploys both to Render
+vercel.json              deploys both to Vercel, on one address
 ```
 
 ## Run it locally
@@ -190,14 +190,18 @@ both, plus type checks, builds and Django's deploy check.
 
 ## Deploy
 
-`render.yaml` is a [Render Blueprint](https://render.com/docs/blueprint-spec) for the API
-and the static site, both on free plans. In Render choose **New → Blueprint**, pick this
-repository and paste the TomTom key when asked. If Render adds a suffix to a service name,
-update the two `onrender.com` addresses in the file.
+`vercel.json` puts both parts on one [Vercel](https://vercel.com) address: the site as
+static files, and Django behind `/api`. The free Hobby plan is enough and asks for no card.
 
-A free API service sleeps after 15 idle minutes and takes about a minute to wake. The
-site wakes it on load, says so while it starts, and keeps it awake while the page is in
-sight. An uptime monitor that calls `/api/health` spares the first visitor the wait.
+```bash
+npm install --global vercel
+vercel link                                    # makes the project
+vercel env add TOMTOM_API_KEY production       # asks for the key
+vercel env add DJANGO_SECRET_KEY production    # any long random text
+vercel deploy --prod
+```
+
+An idle server starts within a second or two. The site has that done while the form loads.
 
 ## Limits and next steps
 
@@ -213,7 +217,8 @@ sight. An uptime monitor that calls `/api/health` spares the first visitor the w
   TomTom's Geocoding API, which needs whole names.
 - Not covered by the brief's rules, but relevant to trucks: ice, visibility, road closures
   and National Weather Service alerts.
-- Caches live in one process. Running several would need a shared cache such as Redis.
+- Caches live in the memory of one server. A second one, which Vercel starts under load,
+  finds its routes and forecasts anew. Real traffic would justify a shared cache such as Redis.
 
 Routing © TomTom · Weather by [Open-Meteo](https://open-meteo.com/) (CC BY 4.0) · Map ©
 [OpenFreeMap](https://openfreemap.org/), OpenMapTiles, OpenStreetMap contributors

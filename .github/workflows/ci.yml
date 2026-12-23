@@ -28,11 +28,8 @@ jobs:
       - run: python manage.py check --deploy --fail-level WARNING
         env:
           DJANGO_SECRET_KEY: only-for-this-check-but-long-enough-to-look-like-a-real-secret-key-0123456789
-      - name: Serve one request the way production does
-        run: |
-          gunicorn config.wsgi --bind 127.0.0.1:8000 --workers 1 --threads 8 &
-          curl --fail --silent --show-error --retry 10 --retry-delay 1 --retry-connrefused \
-            http://127.0.0.1:8000/api/health
+      - name: Load the app the way the host does
+        run: python -c "from config.wsgi import application"
 
   frontend:
     runs-on: ubuntu-latest
