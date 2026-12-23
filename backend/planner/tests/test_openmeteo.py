@@ -114,10 +114,11 @@ def test_a_refusal_returns_at_once_with_what_a_browser_could_ask(mocked, weather
 
 
 @pytest.mark.parametrize("trouble", [{"body": requests.ReadTimeout()}, {"status": 502}])
-def test_a_browser_can_also_ask_when_there_is_no_answer(mocked, weather, trouble):
+def test_without_an_answer_it_is_the_browsers_turn_at_once(mocked, weather, trouble):
     mocked.add(responses.GET, FORECAST_URL, **trouble)
     with pytest.raises(WeatherUnavailable) as caught:
         weather.hourly_forecasts([DALLAS], NOW + timedelta(hours=10))
+    assert len(mocked.calls) == 1  # the driver does not wait for a second try
     assert caught.value.urls == (mocked.calls[0].request.url,)
 
 

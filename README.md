@@ -146,8 +146,8 @@ client to fetch those forecasts and post the trip again with
 - **Caching.** Routes are kept for 10 minutes and forecasts for an hour, so changing the
   sampling interval costs no routing call.
 - **A lost request does not hold up the driver.** When TomTom takes longer than 8 seconds it
-  is asked a second time, and the first answer counts. A stalled weather request is dropped
-  after six seconds and asked once more, and then it is the browser's turn.
+  is asked a second time, and the first answer counts. A weather request that stalls is
+  dropped after four seconds, and then it is the browser's turn.
 
 ## Project layout
 

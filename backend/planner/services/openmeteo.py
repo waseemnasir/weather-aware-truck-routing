@@ -31,9 +31,9 @@ EXPECTED_UNITS = {
 PLACES_PER_REQUEST = 100  # keeps the URL short
 MAX_FORECAST_HOURS = 16 * 24  # how far ahead Open-Meteo forecasts
 CACHE_TTL_S = 60 * 60  # the forecast models for the US update once an hour
-# (connect, read). Answers normally take about a second, but one now and then hangs for
-# ten or more. Giving up early and asking again is much faster than waiting it out.
-TIMEOUT_S = (4.0, 6.0)
+# (connect, read). Answers normally start within a second. When one hangs, asking again from
+# this server often hangs as well, while a browser is answered at once: see relay.py.
+TIMEOUT_S = (4.0, 4.0)
 COORD_DECIMALS = 2  # about 1 km; the forecast models themselves are 3-25 km grids
 
 
@@ -65,8 +65,8 @@ class OpenMeteoClient:
         clock: Callable[[], datetime] | None = None,
     ) -> None:
         self._cache = cache if cache is not None else caches["default"]
-        # One more try and no third: each one counts as a free call, and the browser is next.
-        self._sessions = sessions or ThreadLocalSessions(retries=1)
+        # No second try: it would count as another free call, and the browser is next.
+        self._sessions = sessions or ThreadLocalSessions(retries=0)
         self._timeout_s = timeout_s
         self._pool = ThreadPoolExecutor(max_workers=max_workers, thread_name_prefix="open-meteo")
         self._clock = clock or (lambda: datetime.now(UTC))
