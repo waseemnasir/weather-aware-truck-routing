@@ -33,8 +33,9 @@ class HourlyForecast:
     def window(self, first_hour: int, count: int) -> list[tuple[float, float, float] | None]:
         """(wind, rain, snow) for `count` clock hours from `first_hour` (unix seconds).
 
-        These are the numbers `conditions_at` works from: the wind at the start of each
-        hour, to be interpolated towards the next, and the rain and snow falling during it.
+        These are the numbers `conditions_at` works from, rounded the same way: the wind at
+        the start of each hour, to be interpolated towards the next, and the rain and snow
+        falling during it.
         """
         rows: list[tuple[float, float, float] | None] = []
         offset = (first_hour - self.hours[0]) // HOUR_S if self.hours else 0
@@ -44,7 +45,7 @@ class HourlyForecast:
                 continue
             wind, rain, snow = self.wind_mph[i], self.rain_in[i + 1], self.snow_in[i + 1]
             missing = wind is None or rain is None or snow is None
-            rows.append(None if missing else (wind, rain, snow))
+            rows.append(None if missing else (round(wind, 1), round(rain, 2), round(snow, 2)))
         return rows
 
     def conditions_at(self, when: datetime) -> Conditions | None:

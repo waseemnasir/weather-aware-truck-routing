@@ -12,22 +12,25 @@ from planner.tests.fakes import DESTINATION, DIRECT, EAST, ORIGIN, WEST, FakeRou
 
 
 class Squalls(FakeWeather):
-    """Weather that changes every hour and every few miles, like a line of thunderstorms."""
+    """Weather that changes every hour and every few miles, like a line of thunderstorms.
+    The numbers have as many decimals as Open-Meteo's."""
 
     def hourly_forecasts(self, places, until):
         hours = tuple(self.first_hour + i * HOUR_S for i in range(self.hours))
 
-        def series(place, scale, pattern):
+        def series(place, scale, pattern, decimals):
             seed = int(place.lat * 100) * 31 + int(place.lon * 100) * 17
-            return tuple(scale * ((seed + i * pattern) % 97) / 97 for i in range(self.hours))
+            return tuple(
+                round(scale * ((seed + i * pattern) % 97) / 97, decimals) for i in range(self.hours)
+            )
 
         return [
             HourlyForecast(
                 hours=hours,
-                wind_mph=series(place, 60, 13),
+                wind_mph=series(place, 60, 13, 1),
                 gust_mph=(None,) * self.hours,
-                rain_in=series(place, 1.2, 29),
-                snow_in=series(place, 3.5, 41),
+                rain_in=series(place, 1.2, 29, 3),
+                snow_in=series(place, 3.5, 41, 3),
                 timezone=self.timezone,
             )
             for place in places
@@ -73,8 +76,7 @@ def test_the_map_agrees_with_every_checkpoint_at_its_eta(load_lb, shares_forecas
             position = item.checkpoint.position
             point = at[round(position.lon, 5), round(position.lat, 5)]
             shown = shown_severity(answer, point, item.checkpoint.eta)
-            # Wind is sent in tenths, so at the very edge of a band it may round across it.
-            assert abs(shown - item.risk.level) < 1.02 and shown > item.risk.level - 0.02
+            assert int(shown) == item.risk.level
             levels.add(item.risk.level)
     assert {RiskLevel.HIGH, RiskLevel.SEVERE, RiskLevel.NO_TRAVEL} <= levels
 

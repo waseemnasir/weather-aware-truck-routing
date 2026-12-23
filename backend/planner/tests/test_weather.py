@@ -60,6 +60,13 @@ def test_covers():
     assert not f.covers(first, last + HOUR_S)
 
 
+def test_the_map_gets_the_rain_that_the_checkpoint_shows():
+    # Just under the Severe line: rounding it in two ways would put two levels on the screen.
+    drizzle = forecast(rain_in=(0.0, 0.495, 0.495, 0.495))
+    (_, rain, _), *_ = drizzle.window(int(START.timestamp()), 1)
+    assert rain == drizzle.conditions_at(START + timedelta(minutes=30)).rain_in_hr == 0.49
+
+
 def test_naive_times_are_rejected():
     with pytest.raises(ValueError):
         forecast().conditions_at(datetime(2026, 12, 22, 0, 30))
