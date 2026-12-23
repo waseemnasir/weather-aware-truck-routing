@@ -5,7 +5,7 @@ time. Enter an origin, a destination, a departure and a load; the app compares
 three truck routes, checks the forecast at every checkpoint **for the moment the
 truck gets there**, and recommends one with its reasons.
 
-**Live app:** <https://waseem-truck-routing.vercel.app> · **Walkthrough:** _link added with the video_
+**Live app:** <https://waseem-truck-routing.vercel.app> · **Walkthrough:** [a 6-minute video](https://www.loom.com/share/a60a45edc9fb475da8d406bb96a7031c)
 
 ![A trip from New Orleans to Atlanta: three routes draw themselves, the recommended one
 appears on a road sign, and the truck drives through the forecast](docs/preview.webp)
