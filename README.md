@@ -34,12 +34,12 @@ red and the app suggests leaving later._
 ```mermaid
 flowchart LR
     form[Trip form] -- "POST /api/plan" --> api[Django API]
-    api -- "truck routes + timing" --> tomtom[(TomTom)]
-    api -- "hourly forecast,<br/>100 places per call" --> meteo[(Open-Meteo)]
-    api --> rules["domain/<br/>checkpoints · risk · ranking"]
-    rules -- "routes, ETAs, risk, reasons" --> map[Map and panel]
+    api -- "&nbsp;truck routes + timing&nbsp;" --> tomtom[(TomTom)]
+    api -- "&nbsp;hourly forecast,&nbsp;<br/>&nbsp;100 places per call&nbsp;" --> meteo[(Open-Meteo)]
+    api --> rules["&nbsp;checkpoints,&nbsp;<br/>&nbsp;risk rules,&nbsp;<br/>ranking"]
+    rules -- "&nbsp;routes, ETAs, risk, reasons&nbsp;" --> map[Map and panel]
     map -- "POST /api/heatmap" --> api
-    map -. "only when the server has used up<br/>its free weather calls" .-> meteo
+    map -. "&nbsp;only when the&nbsp;<br/>&nbsp;server has used up&nbsp;<br/>&nbsp;its free calls&nbsp;" .-> meteo
 ```
 
 1. **Routes.** TomTom returns the fastest truck route and two alternatives for the
