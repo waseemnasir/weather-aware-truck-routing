@@ -125,9 +125,9 @@ client to fetch those forecasts and post the trip again with
 
 ## Performance
 
-- **Planning starts before the click.** Comparing truck routes takes TomTom about 2 seconds
-  for 500 miles and 5 to 7 for 1,000. The app asks as soon as the form is complete, so the
-  answer is usually there when the button is pressed.
+- **Planning starts before the click.** Comparing truck routes takes TomTom 3 to 10 seconds,
+  and 13 from coast to coast. The app asks as soon as the form is complete, so the answer is
+  usually there when the button is pressed.
 - **The slider never waits.** All 48 hours arrive in one answer, about 25 KB (gzip) for a
   typical trip. The browser blends points and hours itself. Which points a pixel mixes is
   worked out once, in a web worker; after that a frame takes 1 ms, or 4 ms coast to coast.

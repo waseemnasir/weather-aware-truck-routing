@@ -20,7 +20,7 @@ from django.core.cache import caches
 from django.core.cache.backends.base import BaseCache
 
 from planner.domain.alternatives import Box
-from planner.domain.geo import METERS_PER_MILE, LatLon, Polyline, haversine_m
+from planner.domain.geo import LatLon, Polyline
 from planner.domain.route import RouteOption, TimeProfile
 from planner.services.http import ThreadLocalSessions
 
@@ -35,7 +35,9 @@ SEARCH_COUNTRIES = "US,CA"
 MIN_QUERY_LENGTH = 3
 GEOCODE_CACHE_TTL_S = 24 * 3600
 
-CONNECT_TIMEOUT_S = 4.0
+# To connect, and to answer. Three routes take TomTom 3 seconds in open country, 10 where roads
+# are as dense as between Washington and Boston, and 13 from coast to coast.
+ROUTE_TIMEOUT_S = (4.0, 25.0)
 
 KG_PER_LB = 0.45359237
 # The driver enters the load; routing needs the whole vehicle. 35,000 lb is a
@@ -124,7 +126,7 @@ class TomTomRouter:
                 json={"avoidAreas": {"rectangles": [_rectangle(box) for box in avoid]}}
                 if avoid
                 else None,
-                timeout=(CONNECT_TIMEOUT_S, _patience_s(origin, destination)),
+                timeout=ROUTE_TIMEOUT_S,
             )
         except requests.RequestException as exc:
             raise RoutingError(f"TomTom could not be reached ({exc.__class__.__name__})") from exc
@@ -197,16 +199,6 @@ class TomTomGeocoder:
         if response.status_code != 200:
             raise _error(response)
         return _unique(parse_place(item) for item in response.json().get("results", []))
-
-
-def _patience_s(origin: LatLon, destination: LatLon) -> float:
-    """How long TomTom may take to start its answer before it is asked again.
-
-    It thinks for about 2 seconds about a trip of 400 miles, and for 12 from coast to coast.
-    With one limit for both, a request that gets lost would hold up a short trip for as long
-    as the longest trip may take.
-    """
-    return 6.0 + 8.0 * haversine_m(origin, destination) / (1000 * METERS_PER_MILE)
 
 
 def _rectangle(box: Box) -> dict[str, dict[str, float]]:

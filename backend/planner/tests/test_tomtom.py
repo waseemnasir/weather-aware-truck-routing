@@ -25,9 +25,6 @@ GEOCODE_URL = re.compile(r"https://api\.tomtom\.com/search/2/geocode/.+\.json")
 NOW = datetime(2026, 12, 22, 12, 0, tzinfo=UTC)
 DALLAS = LatLon(32.7767, -96.7970)
 CHICAGO = LatLon(41.8781, -87.6298)
-HOUSTON = LatLon(29.7604, -95.3698)
-SEATTLE = LatLon(47.6062, -122.3321)
-MIAMI = LatLon(25.7617, -80.1918)
 
 
 def tt_route(length_m: int = 1_000_000, travel_s: int = 36_000) -> dict:
@@ -92,16 +89,6 @@ def test_asks_for_truck_routes_with_alternatives(mocked, router):
     assert q["maxAlternatives"] == ["2"]
     assert q["departAt"] == ["2026-12-22T18:00:00+00:00"]
     assert q["instructionsType"] == ["coded"]
-
-
-def test_asks_a_stalled_request_again_sooner_on_a_short_trip(mocked, router):
-    mocked.add(responses.GET, ROUTE_URL, json={"routes": [tt_route()]})
-
-    for origin, destination in ((DALLAS, HOUSTON), (DALLAS, CHICAGO), (SEATTLE, MIAMI)):
-        router.truck_routes(origin, destination, departure=NOW, load_lb=20_000)
-
-    waits_s = [call.request.req_kwargs["timeout"][1] for call in mocked.calls]
-    assert waits_s == pytest.approx([7.8, 12.4, 27.9], abs=0.1)
 
 
 def test_reads_geometry_timing_and_main_roads(mocked, router):
