@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import threading
+from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor, as_completed, wait
 
 import requests
 from requests.adapters import HTTPAdapter
@@ -10,6 +12,26 @@ from urllib3.util.retry import Retry
 
 USER_AGENT = "weather-aware-truck-routing/1.0"
 MAX_CONNECTIONS = 16
+
+
+def first_answer[T](ask: Callable[[], T], *, again_after_s: float) -> T:
+    """What `ask` returns. If it takes unusually long it is asked again, and the first of the
+    two answers counts.
+
+    Now and then a provider never answers a request that it would answer in seconds when
+    asked again. A time limit alone cannot help, as it has to allow for the slowest answers.
+    """
+    pool = ThreadPoolExecutor(max_workers=2)
+    try:
+        attempts = [pool.submit(ask)]
+        if not wait(attempts, timeout=again_after_s).done:
+            attempts.append(pool.submit(ask))
+        for attempt in as_completed(attempts):
+            if attempt.exception() is None:
+                return attempt.result()
+        return attempts[0].result()  # raises why it failed
+    finally:
+        pool.shutdown(wait=False)  # nobody needs the slower one any more
 
 
 class ThreadLocalSessions:

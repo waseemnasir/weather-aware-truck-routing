@@ -144,8 +144,10 @@ client to fetch those forecasts and post the trip again with
 - **Small start.** The form needs about 120 KB of JavaScript (gzip); the map code loads on
   demand.
 - **Caching.** Routes are kept for 10 minutes and forecasts for an hour, so changing the
-  sampling interval costs no routing call. A stalled weather request is dropped after six
-  seconds and asked once more, and then it is the browser's turn.
+  sampling interval costs no routing call.
+- **A lost request does not hold up the driver.** When TomTom takes longer than 8 seconds it
+  is asked a second time, and the first answer counts. A stalled weather request is dropped
+  after six seconds and asked once more, and then it is the browser's turn.
 
 ## Project layout
 

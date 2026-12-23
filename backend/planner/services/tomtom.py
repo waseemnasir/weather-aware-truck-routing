@@ -22,7 +22,7 @@ from django.core.cache.backends.base import BaseCache
 from planner.domain.alternatives import Box
 from planner.domain.geo import LatLon, Polyline
 from planner.domain.route import RouteOption, TimeProfile
-from planner.services.http import ThreadLocalSessions
+from planner.services.http import ThreadLocalSessions, first_answer
 
 logger = logging.getLogger(__name__)
 
@@ -38,6 +38,7 @@ GEOCODE_CACHE_TTL_S = 24 * 3600
 # To connect, and to answer. Three routes take TomTom 3 seconds in open country, 10 where roads
 # are as dense as between Washington and Boston, and 13 from coast to coast.
 ROUTE_TIMEOUT_S = (4.0, 25.0)
+ASK_AGAIN_AFTER_S = 8.0
 
 KG_PER_LB = 0.45359237
 # The driver enters the load; routing needs the whole vehicle. 35,000 lb is a
@@ -118,8 +119,9 @@ class TomTomRouter:
             "instructionsType": "coded",  # for the road numbers
             "extendedRouteRepresentation": ["distance", "travelTime"],  # for the timing
         }
-        try:
-            response = self._sessions.get().request(
+
+        def ask() -> requests.Response:
+            return self._sessions.get().request(
                 "POST" if avoid else "GET",  # areas do not fit in the address
                 ROUTE_URL.format(locations=locations),
                 params=params,
@@ -128,6 +130,9 @@ class TomTomRouter:
                 else None,
                 timeout=ROUTE_TIMEOUT_S,
             )
+
+        try:
+            response = first_answer(ask, again_after_s=ASK_AGAIN_AFTER_S)
         except requests.RequestException as exc:
             raise RoutingError(f"TomTom could not be reached ({exc.__class__.__name__})") from exc
         if response.status_code != 200:
